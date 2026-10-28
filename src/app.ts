@@ -917,18 +917,31 @@ export class App {
     const knob = h('span', { class: 'knob' });
     const stick = h('div', { class: 'stick', role: 'application', 'aria-label': 'Movement stick. Slide to walk, up to jump, down to duck.' }, knob);
     const dirs = [BTN.L, BTN.R, BTN.U, BTN.D];
-    const move = (e: PointerEvent) => {
+    // The stick centres on where the thumb lands, so a short push up or down jumps or ducks
+    // straight away, even while sliding sideways.
+    let ox = 0, oy = 0;
+    const offset = (e: PointerEvent): [number, number] => {
       const r = stick.getBoundingClientRect();
-      let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+      const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
       // On an upright phone the stage is turned a quarter turn, so turn the thumb's movement back.
-      if (matchMedia('(orientation: portrait) and (pointer: coarse)').matches) [dx, dy] = [dy, -dx];
-      const rad = stick.offsetWidth / 2, d = Math.hypot(dx, dy), k = d > rad ? rad / d : 1;
-      knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
-      const on = [dx < -rad * 0.3, dx > rad * 0.3, dy < -rad * 0.5, dy > rad * 0.5];
+      return matchMedia('(orientation: portrait) and (pointer: coarse)').matches ? [dy, -dx] : [dx, dy];
+    };
+    const move = (e: PointerEvent) => {
+      const [px, py] = offset(e), rad = stick.offsetWidth / 2;
+      const dx = px - ox, dy = py - oy;
+      const d = Math.hypot(px, py), k = d > rad ? rad / d : 1;
+      knob.style.transform = `translate(${px * k}px, ${py * k}px)`;
+      const on = [dx < -rad * 0.25, dx > rad * 0.25, dy < -rad * 0.28, dy > rad * 0.28];
       dirs.forEach((bit, n) => this.input.setTouch(bit, on[n]));
     };
     const end = () => { knob.style.transform = ''; dirs.forEach((bit) => this.input.setTouch(bit, false)); stick.classList.remove('held'); };
-    stick.addEventListener('pointerdown', (e) => { e.preventDefault(); try { stick.setPointerCapture(e.pointerId); } catch { /* synthetic pointers */ } stick.classList.add('held'); move(e); });
+    stick.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); try { stick.setPointerCapture(e.pointerId); } catch { /* synthetic pointers */ }
+      // Start from where the thumb lands, but a tap near the edge still counts as that direction.
+      const [px, py] = offset(e), rad = stick.offsetWidth / 2;
+      ox = Math.abs(px) > rad * 0.6 ? 0 : px; oy = Math.abs(py) > rad * 0.6 ? 0 : py;
+      stick.classList.add('held'); move(e);
+    });
     stick.addEventListener('pointermove', (e) => { if (stick.classList.contains('held')) move(e); });
     stick.addEventListener('pointerup', end);
     stick.addEventListener('pointercancel', end);
