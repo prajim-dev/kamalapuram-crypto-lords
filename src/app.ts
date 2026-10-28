@@ -54,11 +54,9 @@ export class App {
 
   async start() {
     const fromEmail = /access_token=/.test(location.hash);
-    api.currentUser().then((u) => {
+    api.currentUser().then(async (u) => {
       if (!u) return;
-      this.user = { id: u.id, email: u.email };
-      this.refreshBalances();
-      this.ui.querySelectorAll<HTMLButtonElement>('.topbar .btn').forEach((b) => { if (b.textContent === 'Sign in') b.textContent = 'My coins'; });
+      await this.setUser(u, true, fromEmail ? 'sign_in' : 'visit');
       if (fromEmail) announce('Email confirmed. You are signed in.');
     }).catch(() => {});
     const q = new URLSearchParams(location.search);
@@ -84,7 +82,7 @@ export class App {
       h('button', { class: 'btn ghost', onclick: () => this.controls() }, 'Controls'),
       h('button', { class: 'btn ghost', onclick: () => this.settings() }, 'Settings'),
       h('button', { class: 'btn ghost', onclick: () => this.subscribe() }, 'Get updates'),
-      h('button', { class: 'btn ghost', onclick: () => this.account() }, this.user ? 'My coins' : 'Sign in'),
+      this.accountButton(h('button', { class: 'btn ghost acct', onclick: () => this.account() })),
       fullscreenSupported() ? h('button', { class: 'btn ghost', 'aria-label': 'Full screen', title: 'Full screen', onclick: () => toggleFullscreen(document.documentElement) }, '⛶') : null);
   }
 
@@ -235,14 +233,40 @@ export class App {
   }
 
   private balanceStrip(): HTMLElement {
-    const strip = h('div', { class: 'row note', 'aria-label': 'Your coin balances' });
+    const strip = h('div', { class: 'row note balances', 'aria-label': 'Your coin balances' });
     if (!this.user) { strip.append('Playing as a guest. Sign in to keep your coins between visits.'); return strip; }
     for (const c of CHARACTERS) strip.append(h('span', { class: 'coinchip' }, this.coinIcon(c.id, 24), String(this.bal[c.id] ?? 0)));
     return strip;
   }
 
+  /** The top-bar account button shows who is signed in, or "Sign in" for guests. */
+  private accountButton(b: HTMLElement): HTMLElement {
+    const email = this.user?.email;
+    b.textContent = this.user ? `👤 ${email ? email.split('@')[0] : 'My coins'}` : 'Sign in';
+    b.title = this.user ? `Signed in as ${email ?? 'player'}. Open your coins.` : 'Sign in or create an account';
+    b.setAttribute('aria-label', this.user ? `My coins, signed in as ${email ?? 'player'}` : 'Sign in');
+    return b;
+  }
+
+  /** Signs a player in or out everywhere at once: top bar, balances, waiting coins and the visit log. */
+  private async setUser(u: { id: string; email?: string } | null, claim = true, event: 'sign_in' | 'visit' = 'visit') {
+    this.user = u ? { id: u.id, email: u.email } : null;
+    this.bal = {};
+    this.ui.querySelectorAll<HTMLElement>('.topbar .acct').forEach((b) => this.accountButton(b));
+    if (!u) return this.renderBalances();
+    api.recordSession(event).catch(() => {});
+    if (claim && pendingCampaigns().some((p) => !p.claimed)) await this.claimPending(h('div'));
+    else await this.refreshBalances();
+  }
+
+  /** Redraws any coin strip on screen after balances change. */
+  private renderBalances() {
+    this.ui.querySelectorAll('.balances').forEach((n) => n.replaceWith(this.balanceStrip()));
+  }
+
   private async refreshBalances() {
     try { this.bal = await api.balances(); } catch { /* offline: keep last known */ }
+    this.renderBalances();
   }
 
   // ---------- character select ----------
@@ -745,7 +769,7 @@ export class App {
         h('p', { class: 'note' }, `Signed in as ${this.user.email ?? 'player'}`),
         this.balanceStrip(),
         h('p', { class: 'note' }, 'Coins are fictional game points. They have no money value and cannot be transferred.'),
-        h('button', { class: 'btn ghost', onclick: async () => { await api.signOut(); this.user = null; this.bal = {}; close(); announce('Signed out'); } }, 'Sign out')));
+        h('button', { class: 'btn ghost', onclick: async () => { await api.recordSession('sign_out').catch(() => {}); await api.signOut(); await this.setUser(null); close(); announce('Signed out'); } }, 'Sign out')));
       this.refreshBalances();
       return;
     }
@@ -789,10 +813,12 @@ export class App {
           }
         } else await api.signIn(email.value, pass.value);
         const u = await api.currentUser();
-        if (u) this.user = { id: u.id, email: u.email };
         close();
-        announce('Signed in');
-        await this.refreshBalances();
+        if (u) {
+          // The verdict screen collects its own coins and shows what was won.
+          await this.setUser(u, !onSignedIn, 'sign_in');
+          announce(`Signed in as ${u.email ?? 'player'}`);
+        }
         onSignedIn?.();
       } catch (ex) {
         err.textContent = api.friendlyError(ex);
