@@ -53,7 +53,14 @@ export class App {
   }
 
   async start() {
-    api.currentUser().then((u) => { if (u) { this.user = { id: u.id, email: u.email }; this.refreshBalances(); } }).catch(() => {});
+    const fromEmail = /access_token=/.test(location.hash);
+    api.currentUser().then((u) => {
+      if (!u) return;
+      this.user = { id: u.id, email: u.email };
+      this.refreshBalances();
+      this.ui.querySelectorAll<HTMLButtonElement>('.topbar .btn').forEach((b) => { if (b.textContent === 'Sign in') b.textContent = 'My coins'; });
+      if (fromEmail) announce('Email confirmed. You are signed in.');
+    }).catch(() => {});
     const q = new URLSearchParams(location.search);
     const room = q.get('room');
     if (room) return this.joinOnline(room);

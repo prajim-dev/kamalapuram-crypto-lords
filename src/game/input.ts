@@ -22,6 +22,12 @@ export function keyName(code: string): string {
     .replace('Comma', ',').replace('Period', '.').replace('Slash', '/').replace('Semicolon', ';').replace('Quote', "'");
 }
 
+function isTyping(t: EventTarget | null): boolean {
+  if (!(t instanceof HTMLElement)) return false;
+  if (t.isContentEditable || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return true;
+  return t instanceof HTMLInputElement && !['checkbox', 'radio', 'range', 'button', 'submit', 'reset'].includes(t.type);
+}
+
 export class Input {
   private down = new Set<string>();
   private touch = 0;
@@ -32,6 +38,8 @@ export class Input {
   constructor(maps: [KeyMap, KeyMap]) {
     this.maps = maps;
     addEventListener('keydown', (e) => {
+      // Typing in a form (email, password, invite code) must never be swallowed by the fight controls.
+      if (isTyping(e.target)) return;
       if (this.isGameKey(e.code)) e.preventDefault();
       this.down.add(e.code);
     });
