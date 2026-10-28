@@ -203,3 +203,13 @@ body.contrast .note, body.contrast .tag { color: #fff; }
 .tabbar .tabs { border-bottom: 0; }
 .tabbar .row { padding-bottom: .3em; }
 @container (max-width: 760px) { .tabbar .row { margin-right: 2.6em; } }
+
+/* privacy policy and consent */
+.policy-scroll { max-height: 22em; overflow: auto; text-align: left; padding: .2em .8em .2em .2em; border-radius: 10px; background: rgba(0,0,0,.22); }
+.policy h3 { font-size: 1em; color: var(--gold); margin: 1em 0 .3em; }
+.policy ul { margin: 0; padding-left: 1.2em; }
+.policy li { margin: .25em 0; line-height: 1.4; }
+.consent { display: flex; align-items: center; flex-wrap: wrap; gap: .4em; text-align: left; }
+.consent input { width: 1.4em; height: 1.4em; accent-color: var(--gold); margin: 0; }
+.linkish { background: none; border: 0; padding: 0; color: var(--teal); text-decoration: underline; cursor: pointer; }
+.modal a.btn { text-decoration: none; display: inline-flex; align-items: center; }

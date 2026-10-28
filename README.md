@@ -8,7 +8,9 @@ Six satirical Lords of Kamalapuram fight for control of the city's ledger, each 
 - **Online with a friend** through a private invite link, peer to peer with rollback netcode.
 - **Phones and tablets** get on-screen touch controls and a full-screen button.
 - Four signature strikes and two combos per Lord. Every Lord deals the same total damage; they differ in speed, reach and style.
+- Weighty, readable fights: strikes wind up, snap and follow through, hits freeze the frame and knock fighters back, and long strings deal less damage. Easy and Medium also run the whole fight a little slower.
 - Optional accounts (email and password) keep the coins you win. Coins are fictional game points with no money value.
+- A short privacy policy (`privacy.html`, also shown in the game). New players agree to it before creating an account or subscribing to updates by email.
 
 The whole game is a static site: about 35 KB of gzipped JavaScript to start playing (the account and online code, about 30 KB more, loads only when needed), no image or audio files (art is drawn in code and sound is synthesised with Web Audio).
 
@@ -36,7 +38,7 @@ npm run dev            # opens a local server with hot reload
 Solo and local play work without any backend. Accounts, saved coins and online rooms need a free [Supabase](https://supabase.com) project:
 
 1. Create a project and open **SQL Editor**.
-2. Run the files in `supabase/migrations/` in name order. They create the coin tables, row-level security and the server functions that award coins. Or, with the Supabase CLI: `supabase link --project-ref <ref>` then `supabase db push`.
+2. Run the files in `supabase/migrations/` in name order. They create the coin tables, the update-subscribers list, row-level security and the server functions that award coins and add subscribers. Or, with the Supabase CLI: `supabase link --project-ref <ref>` then `supabase db push`.
 3. In **Authentication → URL Configuration**, set the Site URL to where you will host the game (for example `https://example.com/games/kamalapuram-crypto-lords/`) and add it to Redirect URLs.
 4. Optional: in **Authentication → Emails → SMTP Settings**, add your own mail server so verification emails come from your domain.
 5. Copy the project URL and the publishable key from **Project Settings → API** into `.env`, then rebuild.
@@ -64,7 +66,10 @@ src/
   game/input.ts        keyboard, gamepad and touch input
   net/backend.ts       Supabase accounts and coin claims (loaded only when needed)
   net/online.ts        online rooms, WebRTC and rollback netcode
-  app.ts               menus, story, campaign flow, settings
+  legal/privacy.ts     the game's privacy policy text and consent version
+  app.ts               menus, story, campaign flow, settings, sign-up, privacy consent, updates sign-up
+privacy.html           stand-alone privacy policy page
+site/games/index.html  the games page used on qdynamics.in (links to the game, subscribe and privacy)
 supabase/migrations/   database schema and server functions
 tests/                 Vitest suite
 ```

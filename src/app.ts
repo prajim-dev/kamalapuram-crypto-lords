@@ -11,12 +11,13 @@ import { Campaign, finished, newCampaign, pendingCampaigns, previewReward, recor
 import { loadSettings, saveSettings, Settings } from './settings';
 import { announce, fullscreenSupported, h, modal, toggleFullscreen } from './ui/dom';
 import * as api from './net/backend';
+import { hasAgreed, privacyContent, PRIVACY_CONTACT, PRIVACY_VERSION, rememberAgreement } from './legal/privacy';
 import type { OnlineRoom } from './net/online';
 
-const DIFFICULTY: Record<Difficulty, { label: string; blurb: string; crit: number }> = {
-  easy: { label: 'Easy · Friendly rival', blurb: 'Slow reactions and a generous CRITICAL timing window. Great for learning.', crit: 14 },
-  medium: { label: 'Medium · Street contender', blurb: 'Blocks, moves and strings basic combos together.', crit: 9 },
-  hard: { label: 'Hard · Ledger enforcer', blurb: 'Fast reactions, smart defence and long combos. Still beatable.', crit: 6 },
+const DIFFICULTY: Record<Difficulty, { label: string; blurb: string; crit: number; speed: number }> = {
+  easy: { label: 'Easy · Friendly rival', blurb: 'A slower fight, slow reactions and a generous CRITICAL timing window. Great for learning.', crit: 16, speed: 0.85 },
+  medium: { label: 'Medium · Street contender', blurb: 'Blocks, moves, punishes some missed strikes and strings basic combos together.', crit: 10, speed: 0.93 },
+  hard: { label: 'Hard · Ledger enforcer', blurb: 'Full speed, fast reactions, smart defence and it punishes every missed strike. Still beatable.', crit: 7, speed: 1 },
 };
 
 type Mode = { kind: 'solo'; difficulty: Difficulty } | { kind: 'local' } | { kind: 'online'; room: OnlineRoom };
@@ -53,9 +54,11 @@ export class App {
 
   async start() {
     api.currentUser().then((u) => { if (u) { this.user = { id: u.id, email: u.email }; this.refreshBalances(); } }).catch(() => {});
-    const room = new URLSearchParams(location.search).get('room');
+    const q = new URLSearchParams(location.search);
+    const room = q.get('room');
     if (room) return this.joinOnline(room);
     this.intro();
+    if (q.has('subscribe')) this.subscribe();
   }
 
   // ---------- shared chrome ----------
@@ -73,6 +76,7 @@ export class App {
     return h('nav', { class: 'topbar', 'aria-label': 'Game menu' },
       h('button', { class: 'btn ghost', onclick: () => this.controls() }, 'Controls'),
       h('button', { class: 'btn ghost', onclick: () => this.settings() }, 'Settings'),
+      h('button', { class: 'btn ghost', onclick: () => this.subscribe() }, 'Get updates'),
       h('button', { class: 'btn ghost', onclick: () => this.account() }, this.user ? 'My coins' : 'Sign in'),
       fullscreenSupported() ? h('button', { class: 'btn ghost', 'aria-label': 'Full screen', title: 'Full screen', onclick: () => toggleFullscreen(document.documentElement) }, '⛶') : null);
   }
@@ -216,7 +220,10 @@ export class App {
           h('p', { class: 'note' }, 'Get a private link, send it to a friend and fight in real time. Signed-in winners earn coins.'),
           h('button', { class: 'btn alt', onclick: () => this.hostOnline() }, 'Create invite link'))),
       h('div', { class: 'spacer' }),
-      this.balanceStrip());
+      this.balanceStrip(),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn ghost small', onclick: () => this.subscribe() }, 'Get game updates by email'),
+        h('button', { class: 'btn ghost small', onclick: () => this.privacy() }, 'Privacy policy')));
     el.querySelector<HTMLButtonElement>('.btn.alt')?.focus();
   }
 
@@ -287,7 +294,7 @@ export class App {
       const res = await this.fight({
         p1: c.coin, p2: opp, arena: opp, labels: ['YOU', 'CPU'],
         status: `Opponent ${c.index + 1} of 5 · Attempt ${c.attempt} of 3`,
-        critWindow: DIFFICULTY[c.difficulty].crit, cueFor: [true, false],
+        critWindow: DIFFICULTY[c.difficulty].crit, speed: DIFFICULTY[c.difficulty].speed, cueFor: [true, false],
         inputs: (s) => [this.input.read(0), bot.input(s)],
       });
       if (res.quit) return this.home();
@@ -738,10 +745,13 @@ export class App {
     const err = h('p', { class: 'error', role: 'alert' });
     const submit = h('button', { class: 'btn', type: 'submit' });
     const passField = h('div', { class: 'field' }, h('label', { for: 'acc-pass' }, 'Password (8 or more characters)'), pass);
+    const consent = this.consentCheck('acc-consent');
+    consent.box.addEventListener('change', () => { if (consent.box.checked) err.textContent = ''; });
     const swap = h('div', { class: 'row', style: 'justify-content:flex-start' });
     const render = () => {
       submit.textContent = mode === 'up' ? 'Create account and collect' : mode === 'in' ? 'Sign in' : 'Send reset link';
       passField.classList.toggle('hidden', mode === 'reset');
+      consent.row.classList.toggle('hidden', mode !== 'up');
       pass.autocomplete = mode === 'up' ? 'new-password' : 'current-password';
       swap.replaceChildren(
         mode !== 'up' ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => { mode = 'up'; render(); } }, 'New here? Create an account') : '',
@@ -750,17 +760,18 @@ export class App {
     };
     const form = h('form', { class: 'col', novalidate: true },
       h('p', { class: 'note' }, 'Your email is used only to verify your account and recover it. We never email passwords.'),
-      h('div', { class: 'field' }, h('label', { for: 'acc-email' }, 'Email'), email), passField, err, submit, swap);
+      h('div', { class: 'field' }, h('label', { for: 'acc-email' }, 'Email'), email), passField, consent.row, err, submit, swap);
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       err.textContent = '';
       if (!email.value.includes('@')) { err.textContent = 'Please enter a valid email.'; return; }
       if (mode !== 'reset' && pass.value.length < 8) { err.textContent = 'Use a password with at least 8 characters.'; return; }
+      if (mode === 'up' && !consent.box.checked) { err.textContent = 'Please read and agree to the Privacy Policy to create an account.'; consent.box.focus(); return; }
       submit.disabled = true;
       try {
         if (mode === 'reset') { await api.resetPassword(email.value); err.textContent = 'Check your email for a reset link.'; return; }
         if (mode === 'up') {
-          const r = await api.signUp(email.value, pass.value);
+          const r = await api.signUp(email.value, pass.value, PRIVACY_VERSION);
           if (r.needsConfirm) {
             form.replaceChildren(h('p', {}, `We sent a confirmation link to ${email.value}. Open it, then sign in here to collect your coins. Keep this tab open so your coins wait for you.`),
               h('button', { class: 'btn', type: 'button', onclick: () => { close(); this.account(onSignedIn); } }, 'I have confirmed, sign in'));
@@ -779,6 +790,68 @@ export class App {
     });
     render();
     const close = modal(this.ui, 'Collect and keep your coins', form);
+  }
+
+  // ---------- privacy and updates ----------
+
+  /** The short privacy policy. With `onAgree`, it is the consent step and offers an "I agree" button. */
+  privacy(onAgree?: () => void) {
+    const scroll = h('div', { class: 'policy-scroll', tabindex: 0, role: 'region', 'aria-label': 'Privacy policy text' }, privacyContent());
+    const actions = h('div', { class: 'row' },
+      onAgree ? h('button', { class: 'btn', onclick: () => { rememberAgreement(); close(); onAgree(); } }, 'I agree') : null,
+      h('a', { class: 'btn ghost small', href: './privacy.html', target: '_blank', rel: 'noopener' }, 'Open as a page'),
+      h('button', { class: 'btn ghost small', onclick: () => close() }, onAgree ? 'Not now' : 'Close'));
+    const close = modal(this.ui, 'Privacy Policy', h('div', { class: 'col' }, scroll, actions));
+  }
+
+  /**
+   * A consent checkbox for sign-up and subscribing. Ticking it opens the policy; it only becomes
+   * ticked once the player chooses "I agree" there. Players who agreed to this version already see it ticked.
+   */
+  private consentCheck(id: string): { row: HTMLElement; box: HTMLInputElement } {
+    const box = h('input', { type: 'checkbox', id }) as HTMLInputElement;
+    box.checked = hasAgreed();
+    box.addEventListener('click', (e) => {
+      if (box.checked && !hasAgreed()) {
+        e.preventDefault();
+        this.privacy(() => { box.checked = true; box.dispatchEvent(new Event('change')); box.focus(); announce('Privacy Policy agreed'); });
+      }
+    });
+    const link = h('button', { class: 'linkish', type: 'button', onclick: () => this.privacy(() => { box.checked = true; box.dispatchEvent(new Event('change')); box.focus(); }) }, 'Privacy Policy');
+    const row = h('div', { class: 'consent' }, box, h('label', { for: id }, 'I have read and agree to the '), link);
+    return { row, box };
+  }
+
+  /** Collects an email for game news. Needs the backend, and consent to the privacy policy. */
+  subscribe() {
+    if (!api.backendConfigured) return void modal(this.ui, 'Get updates', h('p', {}, 'This copy of the game has no Supabase project configured, so it cannot collect emails. See the install guide.'));
+    const email = h('input', { type: 'email', id: 'sub-email', autocomplete: 'email', required: true, value: this.user?.email ?? '' }) as HTMLInputElement;
+    const err = h('p', { class: 'error', role: 'alert' });
+    const submit = h('button', { class: 'btn', type: 'submit' }, 'Subscribe');
+    const consent = this.consentCheck('sub-consent');
+    consent.box.addEventListener('change', () => { if (consent.box.checked) err.textContent = ''; });
+    const form = h('form', { class: 'col', novalidate: true },
+      h('p', { class: 'note' }, 'New Lords, arenas and tournaments from the QDynamics game team. A few emails a year, and you can unsubscribe at any time.'),
+      h('div', { class: 'field' }, h('label', { for: 'sub-email' }, 'Email'), email), consent.row, err, submit);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      err.textContent = '';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())) { err.textContent = 'Please enter a valid email.'; email.focus(); return; }
+      if (!consent.box.checked) { err.textContent = 'Please read and agree to the Privacy Policy to subscribe.'; consent.box.focus(); return; }
+      submit.disabled = true;
+      try {
+        await api.subscribeUpdates(email.value.trim(), PRIVACY_VERSION, 'game');
+        form.replaceChildren(
+          h('p', {}, `You are on the list. We will email ${email.value.trim()} when there is news.`),
+          h('p', { class: 'note' }, `To unsubscribe, email ${PRIVACY_CONTACT}.`),
+          h('button', { class: 'btn', type: 'button', onclick: () => close() }, 'Back to the game'));
+        form.querySelector<HTMLButtonElement>('button')?.focus();
+        announce('Subscribed to game updates');
+      } catch (ex) {
+        err.textContent = api.friendlyError(ex);
+      } finally { submit.disabled = false; }
+    });
+    const close = modal(this.ui, 'Get game updates', form);
   }
 
   // ---------- touch ----------

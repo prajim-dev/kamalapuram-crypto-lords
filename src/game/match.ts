@@ -16,6 +16,8 @@ export interface MatchSetup {
   cueFor: [boolean, boolean];
   /** Returns this frame's buttons for both fighters. */
   inputs: (s: SimState) => [number, number];
+  /** Game speed for offline fights (1 = full speed). Easier levels play a little slower. */
+  speed?: number;
   /** Optional replacement for the local stepper (used by online rollback). */
   stepper?: { advance: (s: SimState) => SimState; dispose: () => void };
 }
@@ -32,6 +34,7 @@ export class Match {
   private outro = 0;
   sim: SimState;
   private combo: [number, number] = [0, 0];
+  private slowmo = 0; // frames of slow motion left after a knockout
   private resolve!: (r: MatchResult) => void;
   onPause: (() => void) | null = null;
 
@@ -49,7 +52,9 @@ export class Match {
       this.raf = requestAnimationFrame(tick);
       const dt = Math.min(100, now - this.last);
       this.last = now;
-      if (!this.paused) this.acc += dt;
+      // Online fights must keep real time; offline ones can slow down for difficulty and the K.O. moment.
+      const rate = this.setup.stepper ? 1 : (this.setup.speed ?? 1) * (this.slowmo > 0 ? 0.4 : 1);
+      if (!this.paused) this.acc += dt * rate;
       while (this.acc >= 1000 / 60) {
         this.acc -= 1000 / 60;
         this.update();
@@ -82,6 +87,7 @@ export class Match {
     } else {
       step(this.sim, this.setup.inputs(this.sim));
     }
+    if (this.slowmo > 0) this.slowmo--;
     this.handle(this.sim.events);
   }
 
@@ -113,23 +119,23 @@ export class Match {
         case 'hit': {
           const k = moveOf(c, e.s);
           const o = s.f[1 - e.f];
-          audio.sfx(k.sound, e.dmg / 100);
+          audio.sfx(k.sound, Math.min(1.2, e.dmg / 70));
           audio.voice(o.id, o.st === St.KO ? 'ko' : 'hurt');
           this.r.fx.burst(k.fx, e.x, e.y, c.palette[1], f.facing, e.crit ? 2 : 1);
           this.r.fx.burst('spark', e.x, e.y, '#fff6c0', f.facing);
-          this.r.shake = Math.min(18, e.dmg / 6 + (e.crit ? 10 : 0));
-          this.r.fx.text(e.x, e.y + 60, `-${Math.round(e.dmg / 10)}`, '#ffe08a', 28);
+          this.r.shake = Math.min(20, e.dmg / 4 + (e.crit ? 10 : 0));
+          this.r.fx.text(e.x, e.y + 60, `-${Math.max(1, Math.round(e.dmg / 10))}`, '#ffe08a', 28);
           this.r.fx.star(e.x, e.y, '#fff6c0', e.crit ? 30 : 16);
           if (e.crit) { this.r.cutIn(f.id, 'CRITICAL!', k.name); audio.sfx('crit'); }
           else if (e.s === 6 || e.s === 9) { this.r.fx.text(e.x, e.y + 120, `${k.name.toUpperCase()}!`, '#fff36b', 40); this.r.shake = 16; }
-          else if (e.s === 3 && e.dmg >= 80) this.r.fx.text(e.x, e.y + 120, k.name.toUpperCase(), '#fff36b', 30);
+          else if (e.s === 3 && e.dmg >= 56) this.r.fx.text(e.x, e.y + 120, k.name.toUpperCase(), '#fff36b', 30);
           this.combo[e.f] = e.combo;
           break;
         }
         case 'block': audio.sfx('block'); this.r.fx.burst('ring', e.x, e.y, '#9ad', 0); break;
         case 'jump': audio.sfx('jump'); if (Math.random() < 0.4) audio.voice(f.id, 'jump'); break;
         case 'land': audio.sfx('land'); this.r.fx.burst('dust', f.x, 4, '#ccc', 0, 0.4); break;
-        case 'ko': audio.sfx('ko'); { const w = s.f[1 - e.f]; this.r.cutIn(w.id, 'K.O.!', BY_ID[w.id].name); } break;
+        case 'ko': this.slowmo = this.r.reduced ? 0 : 50; audio.sfx('ko'); { const w = s.f[1 - e.f]; this.r.cutIn(w.id, 'K.O.!', BY_ID[w.id].name); } break;
         case 'cue': if (this.setup.cueFor[e.f]) audio.sfx('cue'); break;
       }
     }

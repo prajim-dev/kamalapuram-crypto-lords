@@ -34,9 +34,11 @@ export function modal(root: HTMLElement, title: string, body: Node, onClose?: ()
     prev?.focus?.();
   };
   const key = (e: KeyboardEvent) => {
+    // With dialogs stacked, only the top one handles keys.
+    if ([...root.querySelectorAll('.modal')].pop() !== wrap) return;
     if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); }
     if (e.key === 'Tab') {
-      const f = [...wrap.querySelectorAll<HTMLElement>('button, input, select, [tabindex="0"]')].filter((x) => !x.hasAttribute('disabled'));
+      const f = [...wrap.querySelectorAll<HTMLElement>('button, input, select, a[href], [tabindex="0"]')].filter((x) => !x.hasAttribute('disabled'));
       if (!f.length) return;
       const first = f[0], last = f[f.length - 1];
       if (e.shiftKey && document.activeElement === first) { last.focus(); e.preventDefault(); }

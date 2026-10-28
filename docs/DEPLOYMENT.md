@@ -56,6 +56,14 @@ Add a link or card anywhere on your site pointing to the game folder, for exampl
 
 The game is designed to sit on its own page, so it can take the whole screen and offer full screen on phones.
 
+`site/games/index.html` is the games page used on qdynamics.in (it uses that site's header, footer and stylesheet). It links to the game, to `?subscribe=1` (opens the "Get game updates" form inside the game) and to the game's `privacy.html`. Adapt it to your own site, or link straight to the game.
+
+## Subscribers and privacy
+
+- Emails from "Get updates" go to the `update_subscribers` table (created by the migrations). Nobody can read it through the public API; view or export it in the Supabase dashboard under **Table Editor**.
+- To remove someone who asks to unsubscribe, delete their row there.
+- The policy text lives in `src/legal/privacy.ts`. If you change it in a way that matters, raise `PRIVACY_VERSION` so players are asked to agree again. Update the contact email there for your own copy.
+
 ## 4. Supabase settings for your domain
 
 In the Supabase dashboard, **Authentication → URL Configuration**:
