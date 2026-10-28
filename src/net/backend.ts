@@ -1,0 +1,89 @@
+// Accounts, coin balances and the realtime channel, all through Supabase.
+// The client library is loaded only when it is first needed, so the game starts fast.
+
+import type { SupabaseClient, User } from '@supabase/supabase-js';
+import { CoinId } from '../data/characters';
+import { Campaign } from '../campaign';
+
+const URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+const KEY = import.meta.env.VITE_SUPABASE_KEY as string | undefined;
+
+export const backendConfigured = !!(URL && KEY);
+
+let client: Promise<SupabaseClient> | null = null;
+
+export function supabase(): Promise<SupabaseClient> {
+  if (!backendConfigured) return Promise.reject(new Error('Accounts are not set up on this copy of the game.'));
+  client ??= import('@supabase/supabase-js').then(({ createClient }) =>
+    createClient(URL!, KEY!, { auth: { persistSession: true, storageKey: 'kcl.auth' } }));
+  return client;
+}
+
+export type Balances = Partial<Record<CoinId, number>>;
+
+export async function currentUser(): Promise<User | null> {
+  if (!backendConfigured) return null;
+  // Skip loading the library for players who have never signed in.
+  try { if (!localStorage.getItem('kcl.auth')) return null; } catch { return null; }
+  const sb = await supabase();
+  const { data } = await sb.auth.getSession();
+  return data.session?.user ?? null;
+}
+
+export async function signUp(email: string, password: string): Promise<{ needsConfirm: boolean }> {
+  const sb = await supabase();
+  const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.href.split('?')[0] } });
+  if (error) throw error;
+  return { needsConfirm: !data.session };
+}
+
+export async function signIn(email: string, password: string) {
+  const sb = await supabase();
+  const { error } = await sb.auth.signInWithPassword({ email, password });
+  if (error) throw error;
+}
+
+export async function resetPassword(email: string) {
+  const sb = await supabase();
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.href.split('?')[0] });
+  if (error) throw error;
+}
+
+export async function signOut() {
+  const sb = await supabase();
+  await sb.auth.signOut();
+}
+
+export async function balances(): Promise<Balances> {
+  const sb = await supabase();
+  const { data, error } = await sb.from('coin_balances').select('coin, balance');
+  if (error) throw error;
+  return Object.fromEntries((data ?? []).map((r) => [r.coin, r.balance]));
+}
+
+export async function claim(c: Campaign): Promise<{ delta: number; balance: number; title: string }> {
+  const sb = await supabase();
+  const { data, error } = await sb.rpc('claim_campaign', { p_campaign_id: c.id, p_coin: c.coin, p_results: c.results });
+  if (error) throw error;
+  return data;
+}
+
+export async function reportOnline(room: string, opponent: string, myCoin: CoinId, winner: string) {
+  const sb = await supabase();
+  const { data, error } = await sb.rpc('report_online_result', { p_room_id: room, p_opponent_id: opponent, p_my_coin: myCoin, p_winner_id: winner });
+  if (error) throw error;
+  return data as { status: string; balance?: number };
+}
+
+export function friendlyError(e: unknown): string {
+  const m = e instanceof Error ? e.message : String(e);
+  if (/Invalid login/i.test(m)) return 'That email and password do not match.';
+  if (/already registered/i.test(m)) return 'That email already has an account. Sign in instead.';
+  if (/Email not confirmed/i.test(m)) return 'Please confirm your email first. Check your inbox for the link.';
+  if (/Password should be/i.test(m)) return 'Use a password with at least 8 characters.';
+  if (/rate limit/i.test(m)) return 'Too many tries. Please wait a minute and try again.';
+  if (/already claimed/i.test(m)) return 'These coins were already collected.';
+  if (/daily claim limit/i.test(m)) return 'You have collected the most coins allowed today. Come back tomorrow!';
+  if (/Failed to fetch|NetworkError/i.test(m)) return 'No connection. Check your internet and try again.';
+  return m;
+}

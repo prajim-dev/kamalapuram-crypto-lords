@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Kamalapuram Crypto Lords · A QDynamics browser game</title>
+    <meta name="description" content="A free 2D arcade fighting game: six satirical Lords of Kamalapuram battle to control the city's ledger. Play solo, with a friend on one computer, or online by invite link." />
+    <meta name="theme-color" content="#12123a" />
+    <meta property="og:title" content="Kamalapuram Crypto Lords" />
+    <meta property="og:description" content="Six coins. Six claimants. One ledger. A free browser fighting game by QDynamics." />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <main id="stage" aria-label="Kamalapuram Crypto Lords">
+      <canvas id="game" aria-hidden="true"></canvas>
+      <div id="ui"></div>
+      <div id="touch" aria-label="Touch controls"></div>
+      <button id="pause" class="btn ghost small" aria-label="Pause">❚❚ Pause</button>
+      <div id="rotate" class="hidden" role="note">
+        <p>Turn your phone sideways for the best fight.</p>
+      </div>
+    </main>
+    <div id="live" class="sr" aria-live="polite"></div>
+    <noscript>Kamalapuram Crypto Lords needs JavaScript to run.</noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
