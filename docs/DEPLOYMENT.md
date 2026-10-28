@@ -105,3 +105,18 @@ Rebuild and upload the new `dist/` contents over the old ones. Delete old files 
 - **"Online play is off" / "Accounts" message:** the build had no Supabase values. Check `.env` (or your host's build variables) and rebuild.
 - **Online fight says "relayed connection":** a firewall blocked the direct peer-to-peer link. The game still works through the relay, with a little more delay.
 - **Verification email link opens the wrong page:** fix the Site URL and Redirect URLs in Supabase.
+
+## Players in India: the Supabase relay
+
+Several Indian internet providers (Jio, Airtel, ACT and others) block `*.supabase.co`. Players on those networks then see "No connection" when they sign in or sign up.
+
+The game ships a small PHP relay at `api/index.php`. It forwards only `auth/v1` and `rest/v1` calls from your own domain to your Supabase project, and stores nothing. To use it:
+
+1. Your host needs PHP with cURL and `.htaccess` rewrites. Shared hosts such as Hostinger have both.
+2. Add `VITE_SUPABASE_PROXY=api` to `.env.local`, then run `npm run build`. The build writes `dist/api/config.php` with your project URL.
+3. Upload `dist/api/` (including `.htaccess`) together with the rest of `dist/`.
+4. In Supabase, go to **Authentication → Email Templates** and point the links at the relay. Supabase's default links go to `supabase.co`, which is blocked. Replace `{{ .ConfirmationURL }}` as follows, using your own game address:
+   - **Confirm signup:** `https://YOUR-SITE/games/kamalapuram-crypto-lords/api/auth/v1/verify?token={{ .TokenHash }}&type=signup&redirect_to={{ .RedirectTo }}`
+   - **Reset password:** the same link with `type=recovery`.
+
+Online rooms use Supabase Realtime, a live socket that a PHP relay cannot carry. Players on blocked networks can therefore sign in and keep their coins, but online fights still need a network that reaches `supabase.co` (another network or a VPN), or a socket-capable proxy such as a Cloudflare Worker.

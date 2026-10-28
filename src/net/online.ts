@@ -5,7 +5,7 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { CoinId } from '../data/characters';
 import { cloneSim, SimState, step } from '../game/sim';
-import { supabase } from './backend';
+import { realtime } from './backend';
 
 interface Peer { userId: string | null; pick: CoinId | null; ready: boolean; host: boolean }
 
@@ -58,7 +58,7 @@ export class OnlineRoom {
   get slot(): 0 | 1 { return this.isHost ? 0 : 1; }
 
   private async connect() {
-    const sb = await supabase();
+    const sb = await realtime();
     this.ch = sb.channel(`kcl-room-${this.id}`, { config: { presence: { key: this.me }, broadcast: { self: false } } });
     this.ch.on('presence', { event: 'sync' }, () => this.syncPresence());
     this.ch.on('broadcast', { event: 'signal' }, ({ payload }) => this.signal(payload));
