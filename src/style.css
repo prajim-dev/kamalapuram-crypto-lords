@@ -300,3 +300,14 @@ canvas:where(.portrait) { display: block; height: min(320px, 26cqw); width: auto
   box-shadow: 0 4px 12px rgba(0,0,0,.45); transition: transform .08s ease-out;
 }
 #touch .stick.held .knob { transition: none; }
+
+/* A one-time note on upright phones that the game plays sideways. It sits outside the turned stage, so it reads upright. */
+.rotate-hint {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 50;
+  display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100vw - 32px);
+  padding: 14px 18px; border-radius: 14px; background: rgba(12, 10, 30, 0.92); color: #fff;
+  border: 1px solid rgba(255, 196, 0, 0.6); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+  font: 600 16px/1.3 system-ui, sans-serif; text-align: center; transition: opacity 0.4s;
+}
+.rotate-hint span { font-size: 24px; white-space: nowrap; }
+.rotate-hint.gone { opacity: 0; pointer-events: none; }
