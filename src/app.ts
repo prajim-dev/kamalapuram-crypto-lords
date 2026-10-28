@@ -49,6 +49,13 @@ export class App {
     });
     stage.querySelector('#pause')!.addEventListener('click', () => this.togglePause());
     addEventListener('pointerdown', () => audio.unlock(), { once: true });
+    // Phones and tablets go full screen on the first tap: browsers only allow it after a tap.
+    if (matchMedia('(pointer: coarse)').matches && fullscreenSupported()) {
+      addEventListener('click', (e) => {
+        if ((e.target as HTMLElement).closest?.('[aria-label="Full screen"]')) return; // that button toggles it itself
+        if (!document.fullscreenElement && !(document as Document & { webkitFullscreenElement?: Element }).webkitFullscreenElement) toggleFullscreen(document.documentElement);
+      }, { once: true, capture: true });
+    }
     addEventListener('keydown', () => audio.unlock(), { once: true });
   }
 
@@ -87,7 +94,7 @@ export class App {
   }
 
   private portrait(id: CoinId, win = false): HTMLCanvasElement {
-    const cv = h('canvas', { width: 240, height: 320, 'aria-hidden': 'true' });
+    const cv = h('canvas', { class: 'portrait', width: 240, height: 320, 'aria-hidden': 'true' });
     this.portraits.add({ cv, id, win });
     drawPortrait(cv, id, 0, win);
     return cv;
@@ -414,9 +421,8 @@ export class App {
               h('td', {}, String(r.attempts)),
               h('td', {}, r.won ? `+${COIN_REWARD.win}` : String(COIN_REWARD.loss)))))),
           h('p', { class: 'coinchip' }, this.coinIcon(c.coin, 32), `Net change: ${delta >= 0 ? '+' : ''}${delta} ${me.coinName}`)),
-        h('div', { style: 'width:13em' }, this.portrait(c.coin, w >= 3))),
+        h('div', { class: 'verdict-art' }, this.portrait(c.coin, w >= 3))),
       claimBox,
-      h('div', { class: 'spacer' }),
       h('div', { class: 'row' },
         h('button', { class: 'btn alt', onclick: () => this.runCampaign(newCampaign(c.coin, c.difficulty)) }, w <= 2 ? 'Try again' : 'Play again'),
         h('button', { class: 'btn ghost', onclick: () => this.select({ kind: 'solo', difficulty: c.difficulty }) }, 'Choose another Lord'),
@@ -660,7 +666,7 @@ export class App {
       touch: () => h('div', { class: 'col' },
         h('div', { class: 'keys two', role: 'table', 'aria-label': 'Touch controls' },
           h('b', {}, 'Action'), h('b', {}, 'On screen'),
-          ...row('Move', '◀  ▶'), ...row('Jump / duck', '▲  ▼'), ...row('Strikes', '1  2  3  4'), ...row('Guard', 'G'), ...row('Pause', '❚❚ top of screen')),
+          ...row('Move', 'Slide the stick left or right'), ...row('Jump / duck', 'Slide the stick up / down'), ...row('Strikes', '1  2  3  4'), ...row('Guard', 'G'), ...row('Pause', '❚❚ top of screen')),
         h('p', { class: 'note' }, 'Hold your phone sideways and use Full screen for the biggest arena. You can press two buttons at once, like ▶ and 2.')),
     };
     // Combo buttons are the same for every Lord; only the moves they trigger differ.
@@ -706,6 +712,7 @@ export class App {
             h('li', {}, 'Chain: land a strike, then press a different one as it finishes. Chain up to four.'),
             h('li', {}, 'CRITICAL! Press your third chained strike when NOW! flashes for 50% more.'),
             h('li', {}, 'Guard blocks most damage. Duck high strikes, jump low ones.'),
+            h('li', {}, 'In the air or while ducking: Strike 1 or 2 punches, Strike 3 or 4 kicks. A ducking kick sweeps the legs.'),
             h('li', {}, 'Avoid damage for 3 seconds and you slowly heal.')))));
     const close = modal(this.ui, 'Controls', body, () => {
       if (gate && dont.checked) { this.s.showControlsBeforeFight = false; saveSettings(this.s); }
@@ -894,10 +901,29 @@ export class App {
 
   private setupTouch() {
     const t = this.stage.querySelector('#touch')!;
-    // A d-pad cross on the left and a diamond of strikes on the right, sized by --b in CSS.
+    // A thumb stick on the left and a diamond of strikes on the right, sized by --b in CSS.
     const at = (side: 'left' | 'right', x: number, y: number) => `${side}:calc(2% + var(--b) * ${x});bottom:calc(3% + var(--b) * ${y})`;
+    // Movement is a thumb stick: slide left or right to walk, up to jump, down to duck.
+    const knob = h('span', { class: 'knob' });
+    const stick = h('div', { class: 'stick', role: 'application', 'aria-label': 'Movement stick. Slide to walk, up to jump, down to duck.' }, knob);
+    const dirs = [BTN.L, BTN.R, BTN.U, BTN.D];
+    const move = (e: PointerEvent) => {
+      const r = stick.getBoundingClientRect();
+      let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+      // On an upright phone the stage is turned a quarter turn, so turn the thumb's movement back.
+      if (matchMedia('(orientation: portrait) and (pointer: coarse)').matches) [dx, dy] = [dy, -dx];
+      const rad = stick.offsetWidth / 2, d = Math.hypot(dx, dy), k = d > rad ? rad / d : 1;
+      knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
+      const on = [dx < -rad * 0.3, dx > rad * 0.3, dy < -rad * 0.5, dy > rad * 0.5];
+      dirs.forEach((bit, n) => this.input.setTouch(bit, on[n]));
+    };
+    const end = () => { knob.style.transform = ''; dirs.forEach((bit) => this.input.setTouch(bit, false)); stick.classList.remove('held'); };
+    stick.addEventListener('pointerdown', (e) => { e.preventDefault(); try { stick.setPointerCapture(e.pointerId); } catch { /* synthetic pointers */ } stick.classList.add('held'); move(e); });
+    stick.addEventListener('pointermove', (e) => { if (stick.classList.contains('held')) move(e); });
+    stick.addEventListener('pointerup', end);
+    stick.addEventListener('pointercancel', end);
+    t.append(stick);
     const btns: [string, number, string][] = [
-      ['◀', BTN.L, at('left', 0, 1)], ['▶', BTN.R, at('left', 2, 1)], ['▲', BTN.U, at('left', 1, 2)], ['▼', BTN.D, at('left', 1, 0)],
       ['1', BTN.S1, at('right', 2, 1)], ['2', BTN.S2, at('right', 1, 2)], ['3', BTN.S3, at('right', 1, 0)], ['4', BTN.S4, at('right', 0, 1)], ['G', BTN.G, at('right', 3.3, 0.1) + ';border-radius:16px'],
     ];
     for (const [label, bit, pos] of btns) {

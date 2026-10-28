@@ -1,7 +1,7 @@
 // Deterministic fight simulation. Pure data in, pure data out, fixed 60 steps per second.
 // Online play re-runs it for rollback, so it must not read clocks, Math.random or the DOM.
 
-import { BY_ID, CoinId, moveOf, ROUND_SECONDS, Strike } from '../data/characters';
+import { AIR_KICK, AIR_PUNCH, BY_ID, CoinId, LOW_KICK, LOW_PUNCH, moveOf, ROUND_SECONDS, Strike } from '../data/characters';
 
 export const BTN = { L: 1, R: 2, U: 4, D: 8, S1: 16, S2: 32, S3: 64, S4: 128, G: 256 } as const;
 const STRIKE_BTNS = [BTN.S1, BTN.S2, BTN.S3, BTN.S4];
@@ -11,7 +11,7 @@ export const MAX_HP = 1000;
 const GRAVITY = 1.15 / 1.3; // matches TEMPO in characters.ts so jumps keep their height but hang longer
 const WALK_ACCEL = 0.45; // walking builds up and bleeds off speed instead of starting and stopping dead
 const FRICTION = 0.82;
-const LANDING_LAG = 5; // frames a fighter needs to recover their footing after a jump
+const LANDING_LAG = 4; // frames a fighter needs to recover their footing after a jump
 const PUSHBACK = 2.2;
 /** Every strike lands for this share of its listed damage, so fights last long enough to read. */
 export const DAMAGE_SCALE = 0.7;
@@ -21,7 +21,7 @@ const BODY = 42;
 const HEAL_DELAY = 180; // 3 seconds without taking damage
 const HEAL_EVERY = 2; // +0.1 HP every 2 frames = 3 HP a second
 const COMBO_WINDOW = 18;
-const BUFFER = 8;
+const BUFFER = 10; // a press this many frames early still comes out, so inputs feel responsive
 const COMBO_GAP = 4; // frames between combo parts
 const MOTION_WINDOW = 22; // frames allowed between the two direction presses of a combo
 // Facing-relative direction codes recorded for combo inputs.
@@ -176,7 +176,7 @@ function control(s: SimState, i: number, input: number) {
     const k = strikeOf(f);
     const total = k.startup + k.active + k.recovery;
     const intoRecovery = f.t - (k.startup + k.active);
-    if (f.strike >= 4) {
+    if (f.strike >= 4 && f.strike < AIR_PUNCH) {
       // Combo parts flow into each other a few frames after each hit window closes.
       if (f.strike < comboLast(f.strike) && intoRecovery >= COMBO_GAP) { startStrike(s, f, f.strike + 1, false); return; }
     } else if (buffered >= 0 && buffered < 4 && buffered !== f.strike && f.confirmed && intoRecovery >= 0 && intoRecovery < COMBO_WINDOW && f.chain < 3) {
@@ -193,12 +193,19 @@ function control(s: SimState, i: number, input: number) {
 
   if (f.land > 0) { f.land--; f.vx *= FRICTION; return; }
 
-  if (buffered >= 0) { startStrike(s, f, buffered, false); return; }
+  if (buffered >= 0) {
+    // In the air or holding down, punches (1, 2) and kicks (3, 4) become jumping or crouching moves.
+    const kick = buffered === 2 || buffered === 3;
+    if (buffered < 4 && !grounded(f)) startStrike(s, f, kick ? AIR_KICK : AIR_PUNCH, false);
+    else if (buffered < 4 && input & BTN.D) startStrike(s, f, kick ? LOW_KICK : LOW_PUNCH, false);
+    else startStrike(s, f, buffered, false);
+    return;
+  }
 
   const c = BY_ID[f.id];
   if (!grounded(f)) {
-    if (input & BTN.L) f.vx = Math.max(f.vx - 0.15, -c.walk);
-    if (input & BTN.R) f.vx = Math.min(f.vx + 0.15, c.walk);
+    if (input & BTN.L) f.vx = Math.max(f.vx - 0.22, -c.walk);
+    if (input & BTN.R) f.vx = Math.min(f.vx + 0.22, c.walk);
     return;
   }
   if (input & BTN.G) { if (f.st !== St.Guard) f.t = 0; f.st = St.Guard; f.vx *= FRICTION * 0.8; return; }
@@ -235,7 +242,8 @@ function physics(s: SimState, i: number) {
     f.vy -= GRAVITY;
     if (f.y <= 0) {
       f.y = 0; f.vy = 0;
-      if (f.st === St.Jump) { f.st = St.Idle; f.t = 0; f.vx *= 0.4; f.land = LANDING_LAG; }
+      // Landing ends a jumping attack.
+      if (f.st === St.Jump || (f.st === St.Attack && (f.strike === AIR_PUNCH || f.strike === AIR_KICK))) { f.st = St.Idle; f.t = 0; f.strike = -1; f.chain = 0; f.vx *= 0.4; f.land = LANDING_LAG; }
       s.events.push({ k: 'land', f: i });
     }
   }
@@ -257,7 +265,7 @@ function separate(s: SimState) {
 function canHit(k: Strike, _att: Fighter, def: Fighter): boolean {
   if (def.st === St.KO) return false;
   if (k.height === 'low' && def.y > 40) return false; // jumped over it
-  if (k.height === 'high' && def.st === St.Crouch) return false; // ducked under it
+  if (k.height === 'high' && (def.st === St.Crouch || (def.st === St.Attack && strikeOf(def).crouch))) return false; // ducked under it
   return true;
 }
 
@@ -329,7 +337,9 @@ function resolveStrike(s: SimState, i: number) {
   const o = s.f[1 - i];
   const dx = (o.x - f.x) * f.facing;
   const dy = Math.abs(o.y - f.y);
-  if (dx > 0 && dx <= k.reach + BODY && dy < 150 && canHit(k, f, o)) {
+  // Jumping attacks strike downwards, so they reach an opponent standing below the top of the jump.
+  const reachY = k.kind === 'airpunch' || k.kind === 'airkick' ? 210 : 150;
+  if (dx > 0 && dx <= k.reach + BODY && dy < reachY && canHit(k, f, o)) {
     f.hitsLanded++;
     f.confirmed = true;
     applyHit(s, i, k, f.strike, Math.round(k.damage / hits), f.crit, f.x, f.hitsLanded === 1);

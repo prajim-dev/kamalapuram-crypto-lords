@@ -169,3 +169,37 @@ describe('campaign', () => {
     expect(previewReward(d)).toEqual({ delta: 300 - 50 + 100, title: 'Advocate of Digitalization' });
   });
 });
+
+describe('jumping and crouching attacks', () => {
+  const setup = () => { const s = createSim('BBL', 'ANN'); s.f[0].x = 600; s.f[1].x = 700; return s; };
+  it('punch and kick in the air become jumping moves and land on the opponent', () => {
+    for (const [btn, move] of [[BTN.S1, 10], [BTN.S3, 11]] as const) {
+      const s = setup();
+      step(s, [BTN.U, 0]);
+      for (let i = 0; i < 8; i++) step(s, [0, 0]);
+      step(s, [btn, 0]);
+      expect(s.f[0].strike).toBe(move);
+      for (let i = 0; i < 60; i++) step(s, [0, 0]);
+      expect(s.f[1].hp).toBeLessThan(MAX_HP);
+    }
+  });
+  it('landing ends a jumping attack', () => {
+    const s = setup(); s.f[1].x = 1200;
+    step(s, [BTN.U, 0]);
+    for (let i = 0; i < 25; i++) step(s, [0, 0]);
+    step(s, [BTN.S3, 0]);
+    for (let i = 0; i < 80 && s.f[0].y > 0; i++) step(s, [0, 0]);
+    step(s, [0, 0]);
+    expect(s.f[0].st).not.toBe(St.Attack);
+  });
+  it('holding down turns punches and kicks into crouching moves, and the sweep must be jumped', () => {
+    for (const [btn, move] of [[BTN.S2, 12], [BTN.S4, 13]] as const) {
+      const s = setup();
+      step(s, [BTN.D, 0]);
+      step(s, [BTN.D | btn, 0]);
+      expect(s.f[0].strike).toBe(move);
+      for (let i = 0; i < 40; i++) step(s, [BTN.D, 0]);
+      expect(s.f[1].hp).toBeLessThan(MAX_HP);
+    }
+  });
+});

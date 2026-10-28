@@ -139,6 +139,36 @@ function comboPose(p: Pose, kind: MoveKind, phase: 0 | 1 | 2, t: number) {
       p.hipY = 100;
       p.reach = 'foot';
       break;
+    case 'airpunch':
+      // Tucked legs, fist driven down and forward from the top of the jump.
+      p.legs = [[-0.6, 1.7], [0.6, 1.5]];
+      p.arms[1] = [mix(1.9, 1.1, out) + wind * 0.5, mix(-1.6, -0.1, out)];
+      p.arms[0] = [1.6, -1.2];
+      p.lean = 0.15 + 0.25 * out; p.hipY = 100;
+      p.reach = 'hand';
+      break;
+    case 'airkick':
+      // Flying kick: one leg shoots out straight, the other folds under.
+      p.legs = [[-0.7, 1.9], [mix(0.9, 1.25, out) - wind * 0.3, mix(1.6, 0.02, out)]];
+      p.arms = [[mix(1.8, 2.5, out), -0.4], [mix(1.4, 0.4, out), -0.9]];
+      p.lean = -0.3 * out; p.hipY = 100;
+      p.reach = 'foot';
+      break;
+    case 'lowpunch':
+      // Stays crouched and jabs at the body.
+      p.hipY = 60; p.legs = [[-0.3, 2.2], [1.1, 1.9]];
+      p.arms[1] = [mix(0.9, 1.5, out) - wind * 0.3, mix(-2.0, -0.05, out)];
+      p.arms[0] = [1.0, -1.9];
+      p.lean = 0.35 + 0.15 * out; p.hipX = out * 8;
+      p.reach = 'hand';
+      break;
+    case 'lowkick':
+      // Drops to the floor and sweeps the front leg along the ground.
+      p.hipY = mix(60, 40, out); p.legs = [[-0.4, 2.4], [mix(1.0, 1.6, out), mix(1.6, 0.02, out)]];
+      p.arms = [[mix(0.6, -0.4, out), -0.4], [mix(0.9, 0.5, out), -0.6]];
+      p.lean = 0.4 - 0.2 * out; p.rot = -0.1 * out;
+      p.reach = 'foot';
+      break;
     case 'spin':
       p.rot = phase === 1 ? t * TAU * 2 : 0;
       p.arms = [[mix(0.6, 1.57, Math.max(out, wind)), -0.1], [mix(0.8, 1.57, Math.max(out, wind)), -0.1]];
@@ -216,7 +246,7 @@ function persona(c: Character, p: Pose, slot: number, kind: MoveKind | undefined
       p.ghost = phase === 1 ? 0.6 : 0;
       break;
     case 'DDN': // barely winds up, then a long fencing lunge
-      if (p.reach === 'hand') {
+      if (p.reach === 'hand' && slot !== -1) {
         p.legs = [[-0.25 - 0.6 * out, 0.12], [0.3 + 0.55 * out, 0.35 * out]];
         p.hipX += 20 * out; p.hipY -= 12 * out; p.lean += 0.12 * out;
         p.arms[0] = [-0.3 * out + 0.25, -1.4];
@@ -370,7 +400,7 @@ export function pose(f: Fighter, time: number): Pose {
         p.prop = 1;
       }
       persona(c, p, strike.kind ? -1 : k, strike.kind, phase, t, time);
-      if (f.y > 0 && !strike.lift) p.hipY = Math.min(p.hipY, 100);
+      if (f.y > 0 && !strike.lift && strike.kind !== 'airpunch' && strike.kind !== 'airkick') p.hipY = Math.min(p.hipY, 100);
       break;
     }
   }
