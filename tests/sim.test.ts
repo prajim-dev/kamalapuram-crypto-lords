@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CHARACTERS, CoinId, COMBO_TOTAL } from '../src/data/characters';
 import { Bot } from '../src/game/ai';
-import { BTN, checksum, cloneSim, createSim, MAX_HP, step, St } from '../src/game/sim';
+import { BTN, checksum, cloneSim, createSim, DAMAGE_SCALE, MAX_HP, scaledDamage, step, St } from '../src/game/sim';
 import { newCampaign, previewReward, recordFight } from '../src/campaign';
 
 function seeded(seed: number) {
@@ -27,18 +27,28 @@ describe('combos', () => {
     for (let i = 0; i < 120; i++) step(s, [0, 0]);
     return s;
   };
+  // Each hit is rounded on its own, so a combo can land a point either side of the scaled total.
+  const comboDamage = COMBO_TOTAL * DAMAGE_SCALE;
   for (const c of CHARACTERS) {
     it(`${c.name}: both combos land in full from the shared inputs`, () => {
       const one = perform([[BTN.D, 2], [0, 1], [BTN.R, 2], [BTN.R | BTN.S1, 1]], c.id, 'ANN');
-      expect(MAX_HP - one.f[1].hp).toBe(COMBO_TOTAL);
+      expect(Math.abs(MAX_HP - one.f[1].hp - comboDamage)).toBeLessThanOrEqual(2);
       const two = perform([[BTN.L, 2], [0, 1], [BTN.R, 2], [BTN.R | BTN.S2, 1]], c.id, 'ANN');
-      expect(MAX_HP - two.f[1].hp).toBe(COMBO_TOTAL);
+      expect(Math.abs(MAX_HP - two.f[1].hp - comboDamage)).toBeLessThanOrEqual(2);
     });
   }
 
   it('a plain Strike 1 is not mistaken for a combo', () => {
     const s = perform([[BTN.S1, 1]], 'BBL', 'ANN');
-    expect(MAX_HP - s.f[1].hp).toBe(60);
+    expect(MAX_HP - s.f[1].hp).toBe(Math.round(60 * DAMAGE_SCALE));
+  });
+
+  it('long strings deal less per strike', () => {
+    expect(scaledDamage(100, false, 1)).toBe(70);
+    expect(scaledDamage(100, false, 3)).toBe(70);
+    expect(scaledDamage(100, false, 4)).toBe(56);
+    expect(scaledDamage(100, false, 9)).toBe(35);
+    expect(scaledDamage(100, true, 1)).toBe(105);
   });
 });
 
@@ -67,8 +77,8 @@ describe('simulation', () => {
     const s = createSim('BBL', 'ANN');
     s.f[0].x = 600; s.f[1].x = 700;
     step(s, [BTN.S1, 0]);
-    for (let i = 0; i < 20; i++) step(s, [0, 0]);
-    expect(s.f[1].hp).toBe(MAX_HP - 60);
+    for (let i = 0; i < 25; i++) step(s, [0, 0]);
+    expect(s.f[1].hp).toBe(MAX_HP - Math.round(60 * DAMAGE_SCALE));
   });
 
   it('guarding blocks most of the damage', () => {
@@ -93,7 +103,7 @@ describe('simulation', () => {
 
   it('ends with a winner on knockout', () => {
     const s = createSim('GUL', 'NNT');
-    s.f[1].hp = 50; s.f[0].x = 600; s.f[1].x = 700;
+    s.f[1].hp = 30; s.f[0].x = 600; s.f[1].x = 700;
     step(s, [BTN.S1, 0]);
     for (let i = 0; i < 200 && !s.over; i++) step(s, [0, 0]);
     expect(s.over).toBe(true);
@@ -124,7 +134,7 @@ describe('balance', () => {
         const s = createSim(a as CoinId, b as CoinId);
         const x = new Bot(0, 'hard');
         const y = new Bot(1, 'hard');
-        for (let i = 0; i < 60 * 70 && !s.over; i++) step(s, [x.input(s), y.input(s)]);
+        for (let i = 0; i < 60 * 85 && !s.over; i++) step(s, [x.input(s), y.input(s)]);
         games[a] = (games[a] ?? 0) + 1; games[b] = (games[b] ?? 0) + 1;
         if (s.winner === 0) wins[a] = (wins[a] ?? 0) + 1;
         if (s.winner === 1) wins[b] = (wins[b] ?? 0) + 1;

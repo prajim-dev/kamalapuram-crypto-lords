@@ -30,11 +30,22 @@ export async function currentUser(): Promise<User | null> {
   return data.session?.user ?? null;
 }
 
-export async function signUp(email: string, password: string): Promise<{ needsConfirm: boolean }> {
+export async function signUp(email: string, password: string, privacyVersion: string): Promise<{ needsConfirm: boolean }> {
   const sb = await supabase();
-  const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.href.split('?')[0] } });
+  const { data, error } = await sb.auth.signUp({
+    email, password,
+    // The policy version the player agreed to is kept with the account as a record of consent.
+    options: { emailRedirectTo: location.href.split('?')[0], data: { privacy_version: privacyVersion, privacy_agreed_at: new Date().toISOString() } },
+  });
   if (error) throw error;
   return { needsConfirm: !data.session };
+}
+
+/** Adds an email to the game-updates list. Safe to call twice: the server ignores repeats. */
+export async function subscribeUpdates(email: string, privacyVersion: string, source: string) {
+  const sb = await supabase();
+  const { error } = await sb.rpc('subscribe_updates', { p_email: email, p_privacy_version: privacyVersion, p_source: source });
+  if (error) throw error;
 }
 
 export async function signIn(email: string, password: string) {
@@ -84,6 +95,7 @@ export function friendlyError(e: unknown): string {
   if (/rate limit/i.test(m)) return 'Too many tries. Please wait a minute and try again.';
   if (/already claimed/i.test(m)) return 'These coins were already collected.';
   if (/daily claim limit/i.test(m)) return 'You have collected the most coins allowed today. Come back tomorrow!';
+  if (/invalid email/i.test(m)) return 'Please enter a valid email.';
   if (/Failed to fetch|NetworkError/i.test(m)) return 'No connection. Check your internet and try again.';
   return m;
 }

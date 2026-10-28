@@ -59,15 +59,19 @@ export function drawCoin(ctx: CanvasRenderingContext2D, id: CoinId, r: number, s
 
 // ---------- skeleton and poses ----------
 
-interface Pose {
-  hipY: number; lean: number; head: number; rot: number; yOff: number;
+export interface Pose {
+  hipX: number; hipY: number; lean: number; head: number; rot: number; yOff: number;
+  squash: number; // + flattens (landing, heavy hit), - stretches (leaping)
   arms: [[number, number], [number, number]]; // back, front: shoulder angle, elbow bend
   legs: [[number, number], [number, number]]; // back, front: hip angle, knee bend
   prop: number; // 0..1 how far the held prop is raised for a strike
+  reach: 'hand' | 'foot' | null; // which limb is striking, for the motion smear
 }
 
 const ease = (t: number) => t * t * (3 - 2 * t);
+const easeOut = (t: number) => 1 - (1 - t) * (1 - t);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+const clamp01 = (t: number) => Math.max(0, Math.min(1, t));
 
 function attackPhase(f: Fighter): { k: number; p: number; phase: 0 | 1 | 2 } {
   const k = moveOf(BY_ID[f.id], f.strike);
@@ -76,164 +80,300 @@ function attackPhase(f: Fighter): { k: number; p: number; phase: 0 | 1 | 2 } {
   return { k: f.strike, p: Math.min(1, (f.t - k.startup - k.active) / k.recovery), phase: 2 };
 }
 
+/**
+ * How far a strike is extended: a wind-up that pulls back (negative), a fast snap out during the
+ * active frames, then a slow, eased return with a little follow-through.
+ */
+function extension(phase: 0 | 1 | 2, t: number): { out: number; wind: number } {
+  if (phase === 0) return { out: 0, wind: ease(t) };
+  if (phase === 1) return { out: easeOut(Math.min(1, t * 2.5)), wind: 0 };
+  return { out: 1 - ease(t), wind: 0 };
+}
+
 /** Body motion for combo parts: punches, kicks, sweeps, uppercuts, jump kicks and spins. */
-function comboPose(p: Pose, kind: MoveKind, phase: 0 | 1 | 2, e: number, out: number, t: number) {
-  const wind = phase === 0 ? e : 0;
+function comboPose(p: Pose, kind: MoveKind, phase: 0 | 1 | 2, t: number) {
+  const { out, wind } = extension(phase, t);
   switch (kind) {
     case 'jab':
-      p.arms[1] = [mix(0.6, 1.58, out) - wind * 0.3, mix(-1.6, 0, out)];
-      p.arms[0] = [0.9, -1.7];
-      p.lean = 0.2 * out;
-      p.legs = [[-0.35, 0.15], [0.4, 0.15]];
+      // Step in on the front foot, turn the shoulder and drive the fist straight out.
+      p.arms[1] = [mix(0.9, 1.6, out) - wind * 0.35, mix(-2.0, -0.05, out)];
+      p.arms[0] = [0.9 - out * 0.3, -1.9];
+      p.lean = 0.08 + 0.22 * out - wind * 0.1;
+      p.hipX = out * 12 - wind * 4;
+      p.legs = [[-0.4 - out * 0.1, 0.2], [0.35 + out * 0.15, 0.2 - out * 0.1]];
+      p.reach = 'hand';
       break;
     case 'kick':
-      p.legs = [[-0.25 - 0.2 * out, 0.1], [mix(0.2, 1.55, out) + wind * 0.4, mix(1.4, 0, out) * (phase === 0 ? e : 1)]];
-      p.lean = -0.3 * out;
-      p.arms = [[mix(0.5, -0.4, out), -0.6], [mix(0.7, 1.1, out), -1.2]];
+      // Chamber the knee first, then snap the shin out; the body leans away to balance.
+      p.legs = [[-0.25 - 0.15 * out, 0.12], [mix(0.5 + wind * 0.6, 1.55, out), mix(1.8 * Math.max(wind, 0.5), 0.05, out)]];
+      p.lean = -0.08 - 0.3 * out - wind * 0.05;
+      p.arms = [[mix(0.6, -0.3, out), -1.2], [mix(0.9, 1.3, out), -1.6]];
+      p.hipY = 108 + out * 4;
+      p.reach = 'foot';
       break;
     case 'sweep':
-      p.hipY = mix(108, 52, phase === 0 ? e : out);
-      p.legs = [[-0.4, 2.2 * (phase === 0 ? e : out)], [mix(0.2, 1.6, out), 0]];
-      p.arms = [[mix(0.5, -0.6, out), -0.2], [mix(0.7, 0.4, out), -0.3]];
-      p.lean = 0.25 * out;
-      p.rot = phase === 1 ? -0.1 : 0;
+      p.hipY = mix(108, 50, Math.max(wind, out));
+      p.legs = [[-0.5, 2.3 * Math.max(wind, out)], [mix(0.3, 1.62, out), 0.05]];
+      p.arms = [[mix(0.6, -0.5, out), -0.4], [mix(0.9, 0.6, out), -0.6]];
+      p.lean = 0.3 * Math.max(wind, out);
+      p.rot = -0.08 * out;
+      p.reach = 'foot';
       break;
     case 'uppercut':
-      p.hipY = phase === 0 ? 108 - e * 25 : 108;
-      p.arms[1] = [phase === 0 ? mix(0.7, 0.2, e) : mix(0.2, 3.0, phase === 1 ? ease(t) : 1 - e * 0.5), -0.3];
-      p.arms[0] = [0.9, -1.6];
-      p.lean = phase === 1 ? -0.15 : 0.1;
-      p.yOff = phase === 1 ? 12 : 0;
+      // Dip, then drive up through the legs into the fist.
+      p.hipY = 108 - wind * 26 + out * 6;
+      p.arms[1] = [phase === 0 ? mix(0.8, 0.3, wind) : mix(0.3, 3.0, out), mix(-1.2, -0.25, out)];
+      p.arms[0] = [0.9, -1.8];
+      p.lean = 0.2 * wind - 0.18 * out;
+      p.yOff = out * 14;
+      p.squash = wind * 0.08 - out * 0.06;
+      p.reach = 'hand';
       break;
     case 'jumpkick':
-      p.legs = [[-0.5, 1.7], [mix(0.6, 1.35, out), mix(1.6, 0.05, out)]];
-      p.arms = [[mix(1.6, 2.6, out), -0.4], [mix(2.2, 0.6, out), -0.5]];
+      p.legs = [[-0.5, 1.8], [mix(0.7, 1.4, out), mix(1.7, 0.05, out)]];
+      p.arms = [[mix(1.6, 2.6, out), -0.5], [mix(2.0, 0.8, out), -0.7]];
       p.lean = -0.35 * out;
       p.hipY = 100;
+      p.reach = 'foot';
       break;
     case 'spin':
       p.rot = phase === 1 ? t * TAU * 2 : 0;
-      p.arms = [[mix(0.5, 1.57, out), 0], [mix(0.7, 1.57, out), 0]];
+      p.arms = [[mix(0.6, 1.57, Math.max(out, wind)), -0.1], [mix(0.8, 1.57, Math.max(out, wind)), -0.1]];
       p.legs = [[-0.3, 0.2], [0.3, 0.2]];
+      p.reach = 'hand';
       break;
   }
 }
 
-function pose(f: Fighter, time: number): Pose {
+/** Each Lord's resting fighting stance, so they read as different people before they move. */
+function stance(c: Character, p: Pose, breathe: number, time: number) {
+  switch (c.id) {
+    case 'BBL': // a tidy boxer's guard
+      p.arms = [[0.85, -2.0], [1.1, -2.2]]; p.legs = [[-0.3, 0.2], [0.3, 0.15]]; p.lean = 0.08;
+      break;
+    case 'OMN': // open palms, floating
+      p.arms = [[0.6, -0.7], [0.9, -0.9]]; p.legs = [[-0.12, 0.25], [0.15, 0.3]]; p.yOff = 10 + breathe * 5;
+      break;
+    case 'ANN': // wide and planted, hands low
+      p.arms = [[0.45, -0.5], [0.75, -0.8]]; p.legs = [[-0.4, 0.15], [0.42, 0.15]]; p.hipY = 104; p.lean = 0.02;
+      break;
+    case 'NNT': // one hand ready, the other waving to the crowd now and then
+      p.arms = [[0.9, -1.9], [1.0, -1.6]]; p.legs = [[-0.28, 0.2], [0.3, 0.2]];
+      if (Math.sin(time * 0.013) > 0.6) p.arms[0] = [2.8 + Math.sin(time * 0.3) * 0.25, -0.4];
+      break;
+    case 'GUL': // low and bouncy
+      p.arms = [[1.0, -2.1], [1.2, -2.2]]; p.legs = [[-0.42, 0.55], [0.5, 0.6]]; p.hipY = 96; p.lean = 0.2;
+      p.yOff = Math.abs(Math.sin(time * 0.16)) * 6;
+      break;
+    case 'DDN': // still, cane hand forward, the other hand tucked
+      p.arms = [[0.25, -1.4], [0.8, -0.9]]; p.legs = [[-0.2, 0.1], [0.24, 0.1]]; p.lean = -0.02;
+      break;
+  }
+}
+
+export function pose(f: Fighter, time: number): Pose {
   const c = BY_ID[f.id];
   const p: Pose = {
-    hipY: 108, lean: 0.05, head: 0, rot: 0, yOff: 0,
+    hipX: 0, hipY: 108, lean: 0.05, head: 0, rot: 0, yOff: 0, squash: 0,
     arms: [[0.5, -0.9], [0.7, -1.3]],
     legs: [[-0.18, 0.1], [0.22, 0.1]],
-    prop: 0,
+    prop: 0, reach: null,
   };
-  const breathe = Math.sin(time * 0.08 + (f.id.charCodeAt(0) % 7));
+  const breathe = Math.sin(time * 0.06 + (f.id.charCodeAt(0) % 7));
   switch (f.st) {
     case St.Idle:
-    case St.Win:
+      stance(c, p, breathe, time);
       p.hipY += breathe * 1.5;
       p.arms[1][0] += breathe * 0.04;
-      if (c.id === 'OMN') p.yOff = 8 + breathe * 4; // the Swami hovers a little
-      if (f.st === St.Win) {
-        const b = Math.abs(Math.sin(f.t * 0.15));
-        p.arms = [[2.7 + b * 0.2, -0.2], [2.9 - b * 0.2, -0.3]];
-        p.yOff = b * 14; p.head = -0.1;
-      }
+      if (f.land > 0) { const k = f.land / 5; p.hipY -= 22 * k; p.legs[0][1] += 0.9 * k; p.legs[1][1] += 0.9 * k; p.squash = 0.1 * k; }
       break;
-    case St.Walk: {
-      const w = Math.sin(f.t * 0.25) * 0.5;
-      p.legs = [[w, Math.max(0, w) * 0.6], [-w, Math.max(0, -w) * 0.6]];
-      p.arms[0][0] = 0.4 - w * 0.5; p.arms[1][0] = 0.7 + w * 0.5;
-      p.hipY += Math.abs(Math.cos(f.t * 0.25)) * 3;
+    case St.Win: {
+      const b = Math.abs(Math.sin(f.t * 0.12));
+      p.arms = [[2.7 + b * 0.2, -0.2], [2.9 - b * 0.2, -0.3]];
+      p.yOff = b * 14; p.head = -0.1;
+      if (c.id === 'OMN') p.yOff += 10;
       break;
     }
-    case St.Jump:
-      p.legs = [[-0.6, 1.4], [0.9, 1.6]]; p.hipY = 100;
-      p.arms = [[1.6, -0.6], [2.2, -0.8]];
+    case St.Walk: {
+      // Stride is driven by distance covered, so feet do not slide on the floor.
+      const ph = f.x * 0.045 * f.facing;
+      const w = Math.sin(ph) * 0.45;
+      stance(c, p, breathe, time);
+      p.legs = [[-0.1 + w, Math.max(0, Math.cos(ph)) * 0.7 + 0.1], [0.1 - w, Math.max(0, -Math.cos(ph)) * 0.7 + 0.1]];
+      p.arms[0][0] -= w * 0.4; p.arms[1][0] += w * 0.4;
+      p.hipY += Math.abs(Math.cos(ph)) * 4 - 2;
+      p.lean += Math.sign(f.vx * f.facing) * 0.06;
       break;
+    }
+    case St.Jump: {
+      // Tuck on the way up, extend the legs to meet the ground on the way down.
+      const rising = clamp01(f.vy / 12);
+      const falling = clamp01(-f.vy / 12);
+      p.legs = [[-0.5 + falling * 0.3, 1.6 - falling * 1.2], [0.8 - falling * 0.5, 1.8 - falling * 1.3]];
+      p.hipY = 100;
+      p.arms = [[1.4 + rising * 0.8, -0.6], [1.9 + rising * 0.6, -0.8]];
+      p.squash = -0.06 * rising;
+      break;
+    }
     case St.Crouch:
       p.hipY = 58; p.legs = [[-0.3, 2.2], [1.1, 1.9]]; p.lean = 0.35;
-      p.arms = [[0.9, -1.4], [1.1, -1.7]];
+      p.arms = [[0.9, -1.8], [1.1, -2.0]];
       break;
     case St.Guard:
-    case St.Blockstun:
-      p.arms = [[1.3, -1.9], [1.5, -2.1]]; p.lean = -0.08; p.head = 0.15;
-      p.legs = [[-0.35, 0.2], [0.35, 0.2]];
-      if (f.st === St.Blockstun) p.lean = -0.2;
+    case St.Blockstun: {
+      p.arms = [[1.3, -2.1], [1.5, -2.3]]; p.lean = -0.05; p.head = 0.2;
+      p.legs = [[-0.4, 0.3], [0.38, 0.25]]; p.hipY = 102;
+      if (f.st === St.Blockstun) { const a = 1 - ease(clamp01(f.t / 10)); p.lean = -0.22 * a; p.hipX = -8 * a; p.squash = 0.05 * a; }
       break;
-    case St.Hitstun:
-      p.lean = -0.45; p.head = -0.4;
-      p.arms = [[-0.4, -0.4], [2.2, -0.3]];
-      p.legs = [[-0.3, 0.3], [0.5, 0.6]];
+    }
+    case St.Hitstun: {
+      // React to where the hit landed: heads snap back, bodies fold, legs buckle.
+      const a = 1 - ease(clamp01(f.t / 22));
+      p.hipX = -12 * a;
+      if (f.hurtH === 0) {
+        p.head = -0.7 * a; p.lean = -0.4 * a;
+        p.arms = [[-0.2, -0.5], [1.8 * a + 0.5, -0.4]];
+        p.legs = [[-0.35, 0.3], [0.45, 0.4]];
+      } else if (f.hurtH === 1) {
+        p.lean = 0.5 * a; p.head = 0.3 * a; p.hipY = 108 - 10 * a;
+        p.arms = [[0.4, -2.2], [0.6, -2.3]];
+        p.legs = [[-0.4, 0.5 * a], [0.3, 0.6 * a]];
+      } else {
+        p.hipY = 108 - 26 * a; p.lean = 0.2 * a; p.head = -0.2 * a;
+        p.arms = [[-0.6 * a + 0.5, -0.4], [2.0 * a + 0.4, -0.3]];
+        p.legs = [[-0.25, 1.2 * a], [0.5, 1.4 * a]];
+      }
+      p.squash = 0.07 * a;
+      if (f.y > 0) { p.rot = -0.25 * a; p.legs = [[-0.6, 0.8], [0.2, 0.9]]; }
       break;
+    }
     case St.KO: {
-      const t = Math.min(1, f.t / 25);
+      const t = Math.min(1, f.t / 28);
       p.rot = -ease(t) * 1.45; p.lean = -0.3;
       p.arms = [[2.5, 0], [1.4, -0.3]];
       p.legs = [[0.1, 0.2], [0.4, 0.4]];
       p.yOff = f.y > 0 ? 0 : -8 * t;
+      p.squash = f.y <= 0 && f.t > 20 && f.t < 30 ? 0.08 : 0;
       break;
     }
     case St.Attack: {
       const { k, p: t, phase } = attackPhase(f);
       const strike = moveOf(c, k);
       const e = ease(t);
-      const out = phase === 0 ? 0 : phase === 1 ? 1 : 1 - e;
-      if (strike.kind) comboPose(p, strike.kind, phase, e, out, t);
+      const { out, wind } = extension(phase, t);
+      stance(c, p, 0, time);
+      p.yOff = 0;
+      if (strike.kind) comboPose(p, strike.kind, phase, t);
       else if (k === 0) { // quick jab
-        p.arms[1] = [mix(0.6, 1.58, phase === 0 ? e * 0.3 : out), mix(-1.6, 0, out)];
-        p.lean = 0.15 * out;
-      } else if (k === 1) { // heavy swing with the prop
-        const wind = phase === 0 ? e : 1;
-        const swing = phase === 0 ? 0 : phase === 1 ? e : 1;
-        p.arms[0] = [mix(0.5, 2.8, wind) - swing * 1.5 - (phase === 2 ? e * 0.6 : 0), -0.3];
+        p.arms[1] = [mix(0.9, 1.6, out) - wind * 0.3, mix(-2.0, -0.05, out)];
+        p.lean = 0.08 + 0.2 * out - wind * 0.08;
+        p.hipX = out * 10;
+        p.reach = 'hand';
+      } else if (k === 1) { // heavy swing with the prop: big wind-up, full body rotation, long follow-through
+        const swing = phase === 0 ? 0 : phase === 1 ? easeOut(t) : 1;
+        p.arms[0] = [mix(0.5, 2.9, phase === 0 ? e : 1) - swing * 1.7 - (phase === 2 ? e * 0.5 : 0), -0.3];
         p.arms[1] = [mix(0.7, 1.4, out), -0.8];
-        p.lean = mix(-0.15, 0.3, swing) * (phase === 2 ? 1 - e : 1);
+        p.lean = mix(-0.2 * wind, 0.35, swing) * (phase === 2 ? 1 - e : 1);
+        p.hipX = swing * 14 * (phase === 2 ? 1 - e : 1);
+        p.legs = [[-0.45, 0.25], [0.45 + swing * 0.15, 0.2]];
         p.prop = 1;
+        p.reach = 'hand';
       } else if (k === 2) { // signature special
-        p.arms = [[mix(0.5, 1.5, out), -0.2], [mix(0.7, 1.6, out), -0.1]];
-        p.lean = 0.35 * out;
+        p.arms = [[mix(0.5, 1.5, out) - wind * 0.4, -0.2], [mix(0.7, 1.6, out) - wind * 0.5, -0.1]];
+        p.lean = 0.35 * out - wind * 0.12;
         if (strike.lift && phase === 1) p.rot = c.id === 'ANN' ? -t * TAU : 0;
         if (strike.lift) p.yOff = Math.sin(Math.min(1, (f.t / (strike.startup + strike.active))) * Math.PI) * 50;
-        if (strike.dash) p.legs = [[-0.9 * out, 0.4], [0.8 * out, 0.3]];
+        if (strike.dash) { p.legs = [[-0.9 * out - wind * 0.2, 0.4], [0.8 * out, 0.3]]; p.lean += 0.15 * out; }
         if (strike.hits && !strike.projectile) p.rot = phase === 1 ? t * TAU * 2 : 0;
+        p.reach = strike.projectile ? null : 'hand';
       } else { // finisher
         if (strike.projectile) {
-          p.arms = [[mix(0.5, 1.7, out), -0.1], [mix(0.7, 1.55, out), 0]];
-          p.lean = 0.25 * out;
+          p.arms = [[mix(0.5, 1.7, out) - wind * 0.6, -0.1], [mix(0.7, 1.55, out) - wind * 0.6, 0]];
+          p.lean = 0.25 * out - 0.15 * wind;
         } else if (strike.height === 'low' && !strike.lift) {
-          p.hipY = mix(108, 70, out);
+          p.hipY = mix(108, 70, Math.max(out, wind * 0.4));
           p.legs = [[-0.6, 1.6 * out], [mix(0.2, 1.45, out), 0]];
           p.arms = [[mix(0.5, 2.2, out), -0.3], [mix(0.7, 1.0, out), -0.5]];
           p.lean = -0.2 * out;
-          if (c.id === 'GUL' || c.id === 'ANN') { p.legs = [[-0.2, 0.3], [0.3, 0.3]]; p.hipY = 108 - out * 30; p.arms = [[mix(0.5, 3.0, phase === 0 ? e : 1 - out), -0.2], [mix(0.7, 3.0, phase === 0 ? e : 1 - out), -0.2]]; }
+          p.reach = 'foot';
+          if (c.id === 'GUL' || c.id === 'ANN') {
+            // Overhead slam into the ground.
+            p.legs = [[-0.3, 0.3 + out * 0.5], [0.35, 0.3 + out * 0.5]];
+            p.hipY = 108 - out * 34;
+            p.arms = [[mix(0.5, 3.0, phase === 0 ? e : 1 - out), -0.2], [mix(0.7, 3.0, phase === 0 ? e : 1 - out), -0.2]];
+            p.squash = out * 0.08;
+            p.reach = 'hand';
+          }
         } else {
           p.arms = [[mix(0.5, 3.0, phase === 0 ? e : 0) + (phase === 1 ? 1.5 : 0), -0.2], [mix(0.7, 3.0, phase === 0 ? e : 0) + (phase === 1 ? 1.3 : 0), -0.2]];
-          p.lean = phase === 1 ? 0.4 : 0;
+          p.lean = phase === 1 ? 0.4 : -0.1 * wind;
           p.yOff = strike.lift ? Math.sin(Math.min(1, f.t / (strike.startup + strike.active)) * Math.PI) * 70 : 0;
+          p.squash = -0.05 * out;
+          p.reach = 'hand';
         }
         p.prop = 1;
       }
+      if (f.y > 0 && !strike.lift) p.hipY = Math.min(p.hipY, 100);
       break;
     }
   }
   return p;
 }
 
+const angDiff = (a: number, b: number) => { let d = (b - a) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; };
+
+/** Eases one pose toward another, so states flow into each other instead of snapping. */
+export function blendPose(a: Pose, b: Pose, k: number): Pose {
+  const m = (x: number, y: number) => x + (y - x) * k;
+  return {
+    hipX: m(a.hipX, b.hipX), hipY: m(a.hipY, b.hipY), lean: m(a.lean, b.lean), head: m(a.head, b.head),
+    rot: b.rot === 0 && Math.abs(a.rot % TAU) < 0.05 ? 0 : a.rot + angDiff(a.rot, b.rot) * k,
+    yOff: m(a.yOff, b.yOff), squash: m(a.squash, b.squash),
+    arms: [[m(a.arms[0][0], b.arms[0][0]), m(a.arms[0][1], b.arms[0][1])], [m(a.arms[1][0], b.arms[1][0]), m(a.arms[1][1], b.arms[1][1])]],
+    legs: [[m(a.legs[0][0], b.legs[0][0]), m(a.legs[0][1], b.legs[0][1])], [m(a.legs[1][0], b.legs[1][0]), m(a.legs[1][1], b.legs[1][1])]],
+    prop: b.prop > 0 ? b.prop : m(a.prop, 0) > 0.5 ? m(a.prop, 0) : 0,
+    reach: b.reach,
+  };
+}
+
 // ---------- fighter drawing ----------
 
+/** Light comes from the upper left of the screen; `lx` turns that into the fighter's facing-flipped space. */
+let lx = -1;
+let rimColor = '#ffffff';
+const INK = '#120d0a';
+
+/**
+ * A limb drawn as two tapered, cylinder-shaded segments with a dark ink outline,
+ * so arms and legs read as round forms rather than flat strokes.
+ */
 function limb(ctx: CanvasRenderingContext2D, pts: [number, number][], w: number, color: string) {
-  ctx.lineCap = 'round';
+  const widths = [w * 1.12, w * 0.92, w * 0.82];
+  const seg = (i: number) => {
+    const [ax, ay] = pts[i], [bx, by] = pts[i + 1];
+    const len = Math.hypot(bx - ax, by - ay) || 1;
+    const nx = -(by - ay) / len, ny = (bx - ax) / len;
+    const wa = widths[i] / 2, wb = widths[i + 1] / 2;
+    const quad = new Path2D();
+    quad.moveTo(ax + nx * wa, ay + ny * wa); quad.lineTo(bx + nx * wb, by + ny * wb);
+    quad.lineTo(bx - nx * wb, by - ny * wb); quad.lineTo(ax - nx * wa, ay - ny * wa); quad.closePath();
+    // Round caps are separate shapes so their winding can never cut a hole in the quad.
+    const caps = [new Path2D(), new Path2D()];
+    caps[0].arc(ax, ay, wa, 0, TAU); caps[1].arc(bx, by, wb, 0, TAU);
+    // Shade across the limb: the side facing the light is lit, the other falls into shadow.
+    const lit = nx * lx * 0.6 + ny * -0.8 > 0 ? 1 : -1;
+    const g = ctx.createLinearGradient(ax - nx * wa * lit, ay - ny * wa * lit, ax + nx * wa * lit, ay + ny * wa * lit);
+    g.addColorStop(0, shade(color, -0.38));
+    g.addColorStop(0.45, color);
+    g.addColorStop(0.78, shade(color, 0.22));
+    g.addColorStop(1, shade(color, -0.05));
+    return { quad, caps, g };
+  };
+  const parts = [seg(0), seg(1)];
   ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.moveTo(pts[0][0], pts[0][1]);
-  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
-  ctx.strokeStyle = '#120d0a';
-  ctx.lineWidth = w + 5;
-  ctx.stroke();
-  ctx.strokeStyle = color;
-  ctx.lineWidth = w;
-  ctx.stroke();
+  ctx.strokeStyle = INK; ctx.lineWidth = 5;
+  for (const pt of parts) { ctx.stroke(pt.quad); ctx.stroke(pt.caps[0]); ctx.stroke(pt.caps[1]); }
+  for (const pt of parts) { ctx.fillStyle = pt.g; ctx.fill(pt.caps[0]); ctx.fill(pt.caps[1]); ctx.fill(pt.quad); }
 }
 
 function joint(x: number, y: number, a: number, len: number): [number, number] {
@@ -246,10 +386,28 @@ function chain(x: number, y: number, a1: number, a2: number, l1: number, l2: num
   return [[x, y], m, e];
 }
 
+/** A ball with a soft highlight toward the light: fists, beads and knuckles. */
 function blob(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, fill: string) {
+  const g = ctx.createRadialGradient(x + lx * r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
+  g.addColorStop(0, shade(fill, 0.3)); g.addColorStop(0.6, fill); g.addColorStop(1, shade(fill, -0.3));
   ctx.beginPath(); ctx.arc(x, y, r, 0, TAU);
-  ctx.fillStyle = fill; ctx.fill();
-  ctx.lineWidth = 3; ctx.strokeStyle = '#120d0a'; ctx.stroke();
+  ctx.fillStyle = g; ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+}
+
+/** A shoe that points along the foot, with a lit toe cap. */
+function shoe(ctx: CanvasRenderingContext2D, leg: [number, number][], color: string) {
+  const [kx, ky] = leg[1], [ax, ay] = leg[2];
+  const shin = Math.atan2(ay - ky, ax - kx);
+  ctx.save();
+  ctx.translate(ax, ay);
+  ctx.rotate(shin - Math.PI / 2);
+  const g = ctx.createLinearGradient(0, -8, 0, 8);
+  g.addColorStop(0, shade(color, 0.35)); g.addColorStop(1, shade(color, -0.3));
+  ctx.beginPath();
+  ctx.moveTo(-9, -6); ctx.quadraticCurveTo(20, -10, 23, 2); ctx.quadraticCurveTo(22, 8, 4, 8); ctx.lineTo(-9, 8); ctx.closePath();
+  ctx.fillStyle = g; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+  ctx.restore();
 }
 
 function drawProp(ctx: CanvasRenderingContext2D, c: Character, hx: number, hy: number, angle: number) {
@@ -288,40 +446,72 @@ function drawProp(ctx: CanvasRenderingContext2D, c: Character, hx: number, hy: n
   ctx.restore();
 }
 
+/** Paints a soft rim of arena light along the shadowed edge of a shape, which lifts it off the background. */
+function rim(ctx: CanvasRenderingContext2D, shape: Path2D, width: number) {
+  ctx.save();
+  ctx.clip(shape);
+  ctx.translate(lx * -width * 0.6, width * 0.2);
+  ctx.globalAlpha = 0.5;
+  ctx.strokeStyle = rimColor; ctx.lineWidth = width;
+  ctx.stroke(shape);
+  ctx.restore();
+}
+
 function drawHead(ctx: CanvasRenderingContext2D, c: Character, x: number, y: number, tilt: number, time: number, hurt: boolean) {
   const L = c.look;
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(tilt);
   const r = 27;
-  // neck
-  ctx.fillStyle = L.skin; ctx.fillRect(-8, 14, 16, 16);
+  // neck, shaded under the jaw
+  const ng = ctx.createLinearGradient(0, 12, 0, 30);
+  ng.addColorStop(0, shade(L.skin, -0.45)); ng.addColorStop(1, shade(L.skin, -0.1));
+  ctx.fillStyle = ng; ctx.fillRect(-9, 12, 18, 18);
   // swami's beard sits behind the face outline
   if (L.head === 'swami') {
-    ctx.fillStyle = L.hair; ctx.beginPath();
+    const bg = ctx.createLinearGradient(-20, 0, 24, 60);
+    bg.addColorStop(0, '#ffffff'); bg.addColorStop(1, shade(L.hair, -0.25));
+    ctx.fillStyle = bg; ctx.beginPath();
     ctx.moveTo(-22, 4); ctx.quadraticCurveTo(-18, 58, 6, 66); ctx.quadraticCurveTo(26, 50, 24, 4); ctx.fill();
-    ctx.lineWidth = 3; ctx.strokeStyle = '#120d0a'; ctx.stroke();
+    ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
   }
-  blob(ctx, 0, 0, r, L.skin);
+  // ear behind the cheek
+  blob(ctx, -6, 2, 7, shade(L.skin, -0.08));
+  // skull: lit from the key light, with a jaw shadow and a nose that breaks the outline
+  const face = new Path2D();
+  face.arc(0, 0, r, 0, TAU);
+  face.moveTo(r - 2, -2); face.quadraticCurveTo(r + 7, 4, r - 1, 9);
+  const g = ctx.createRadialGradient(lx * -r * 0.15 + r * 0.25, -r * 0.45, r * 0.15, 0, 0, r * 1.15);
+  g.addColorStop(0, shade(L.skin, 0.22)); g.addColorStop(0.55, L.skin); g.addColorStop(1, shade(L.skin, -0.42));
+  ctx.fillStyle = g; ctx.fill(face);
+  ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke(face);
+  ctx.fillStyle = 'rgba(80,20,10,.16)'; ctx.beginPath(); ctx.ellipse(12, 8, 7, 4, 0, 0, TAU); ctx.fill(); // cheek
+  rim(ctx, face, 6);
   // hair and headwear
-  ctx.fillStyle = L.hair;
-  ctx.strokeStyle = '#120d0a';
+  const hg = ctx.createLinearGradient(0, -r - 10, 0, 0);
+  hg.addColorStop(0, shade(L.hair, 0.28)); hg.addColorStop(1, shade(L.hair, -0.2));
+  ctx.fillStyle = hg;
+  ctx.strokeStyle = INK;
   ctx.lineWidth = 3;
   switch (L.head) {
     case 'businessman':
       ctx.beginPath(); ctx.moveTo(-r, -2); ctx.quadraticCurveTo(-r, -r - 6, 4, -r - 4); ctx.quadraticCurveTo(r + 4, -r, r, -6); ctx.quadraticCurveTo(2, -16, -r, -2); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,.3)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, -4, r - 6, -2.4, -1.4); ctx.stroke();
       break;
     case 'swami':
-      ctx.fillStyle = L.hair; ctx.beginPath(); ctx.ellipse(-r + 2, 2, 6, 10, 0, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(-r + 2, 2, 6, 10, 0, 0, TAU); ctx.fill();
       break;
     case 'annachi':
       ctx.beginPath(); ctx.ellipse(0, -r + 6, r + 1, 12, 0, Math.PI, TAU); ctx.fill(); ctx.stroke();
       break;
-    case 'netaji':
-      ctx.fillStyle = '#f7f3e3';
+    case 'netaji': {
+      const cap = ctx.createLinearGradient(0, -r - 12, 0, -10);
+      cap.addColorStop(0, '#ffffff'); cap.addColorStop(1, '#d9d2bd');
+      ctx.fillStyle = cap;
       ctx.beginPath(); ctx.moveTo(-r - 2, -10); ctx.lineTo(-r + 6, -r - 12); ctx.lineTo(r - 4, -r - 10); ctx.lineTo(r + 2, -10); ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.fillStyle = L.hair; ctx.fillRect(-r + 2, -10, 6, 10);
       break;
+    }
     case 'gully':
       ctx.beginPath();
       for (let i = 0; i < 7; i++) { const a = Math.PI + (i / 6) * Math.PI; ctx.lineTo(Math.cos(a) * (r + 6 + (i % 2) * 6), Math.sin(a) * (r + 6 + (i % 2) * 6) + 2); }
@@ -329,22 +519,27 @@ function drawHead(ctx: CanvasRenderingContext2D, c: Character, x: number, y: num
       break;
     case 'don':
       ctx.beginPath(); ctx.ellipse(-2, -r + 8, r + 2, 14, -0.1, Math.PI, TAU); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.beginPath(); ctx.arc(-2, -r + 10, r - 4, -2.6, -1.6); ctx.stroke();
       break;
   }
+  // brow shadow over the eyes
+  ctx.fillStyle = 'rgba(0,0,0,.14)'; ctx.beginPath(); ctx.ellipse(13, -7, 11, 4, 0, 0, TAU); ctx.fill();
   // eyes
   const blink = Math.sin(time * 0.05 + x) > 0.97;
-  ctx.fillStyle = '#120d0a';
+  ctx.fillStyle = INK;
   if (L.head === 'don') {
     ctx.fillStyle = '#0a0a0a'; ctx.fillRect(2, -6, 24, 9); ctx.fillStyle = '#c9a24a'; ctx.fillRect(4, -5, 6, 2);
   } else if (L.head === 'netaji' || L.head === 'businessman') {
     ctx.beginPath(); ctx.arc(14, -3, 3, 0, TAU); ctx.fill();
-    ctx.strokeStyle = L.head === 'businessman' ? '#e3b341' : '#120d0a'; ctx.lineWidth = 2;
+    ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.beginPath(); ctx.arc(14, -3, 7, 0, TAU); ctx.fill();
+    ctx.strokeStyle = L.head === 'businessman' ? '#e3b341' : INK; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(14, -3, 7, 0, TAU); ctx.stroke();
   } else if (hurt || blink) {
     ctx.fillRect(9, -4, 10, 3);
   } else {
-    ctx.beginPath(); ctx.arc(14, -3, 3.2, 0, TAU); ctx.fill();
-    if (L.head === 'swami') { ctx.fillRect(8, -5, 12, 2); } // serene half-closed eyes
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse(14, -3, 4.5, 3.6, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(15, -3, 2.6, 0, TAU); ctx.fill();
+    if (L.head === 'swami') { ctx.fillStyle = shade(L.skin, -0.1); ctx.fillRect(9, -7.5, 11, 4); } // serene half-closed eyes
   }
   // moustaches, mouths and stubble
   ctx.fillStyle = L.head === 'swami' ? L.hair : '#141414';
@@ -352,7 +547,7 @@ function drawHead(ctx: CanvasRenderingContext2D, c: Character, x: number, y: num
   if (L.head === 'don') { ctx.fillRect(10, 9, 16, 3); }
   if (L.head === 'netaji') { ctx.fillStyle = '#e9e4da'; ctx.beginPath(); ctx.ellipse(16, 10, 10, 4, 0, 0, TAU); ctx.fill(); }
   if (L.head === 'gully') { ctx.fillStyle = 'rgba(20,20,20,.35)'; ctx.beginPath(); ctx.arc(8, 10, 15, 0, Math.PI); ctx.fill(); }
-  ctx.strokeStyle = '#120d0a'; ctx.lineWidth = 2.5;
+  ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
   ctx.beginPath();
   if (hurt) ctx.arc(18, 16, 5, 0, TAU);
   else if (L.head === 'gully' || L.head === 'businessman') ctx.arc(14, 12, 7, 0.2, Math.PI - 0.6); // grin, smirk
@@ -361,31 +556,41 @@ function drawHead(ctx: CanvasRenderingContext2D, c: Character, x: number, y: num
   ctx.restore();
 }
 
-function drawFighter(ctx: CanvasRenderingContext2D, f: Fighter, time: number, highlight: boolean) {
-  const c = BY_ID[f.id];
-  const L = c.look;
-  const p = pose(f, time);
-  const hurt = f.st === St.Hitstun || f.st === St.KO;
-  ctx.save();
-  ctx.translate(0, -f.y - p.yOff);
-  ctx.scale(f.facing * L.build, L.height);
-  ctx.rotate(p.rot);
-
-  const hipX = 0;
+/** Skeleton points for a pose, in the fighter's local space. */
+function rig(p: Pose) {
+  const hipX = p.hipX;
   const hipY = -p.hipY;
   const neck: [number, number] = [hipX + Math.sin(p.lean) * 92, hipY - Math.cos(p.lean) * 92];
   const shoulder: [number, number] = [mix(hipX, neck[0], 0.88), mix(hipY, neck[1], 0.88)];
+  // Arm angles are measured from "down", mirrored so a positive angle moves the arm forward.
+  const arm = (a: [number, number], dx: number) => {
+    const pts = chain(shoulder[0] + dx, shoulder[1], Math.PI - a[0] + Math.PI, a[1], 46, 44);
+    for (const pt of pts) pt[0] = shoulder[0] + (pt[0] - shoulder[0]) * -1;
+    return pts;
+  };
+  return {
+    hipX, hipY, neck, shoulder,
+    backArm: arm(p.arms[0], -6), frontArm: arm(p.arms[1], 4),
+    backLeg: chain(hipX - 8, hipY, p.legs[0][0], -p.legs[0][1], 54, 56),
+    frontLeg: chain(hipX + 8, hipY, p.legs[1][0], -p.legs[1][1], 54, 56),
+  };
+}
 
-  const backArm = chain(shoulder[0] - 6, shoulder[1], Math.PI - p.arms[0][0] + Math.PI, p.arms[0][1], 46, 44);
-  const frontArm = chain(shoulder[0] + 4, shoulder[1], Math.PI - p.arms[1][0] + Math.PI, p.arms[1][1], 46, 44);
-  // arm angles above are measured from "down", rotated so positive moves the arm forward
-  for (const arm of [backArm, frontArm]) for (const pt of arm) pt[0] = shoulder[0] + (pt[0] - shoulder[0]) * -1;
-  const backLeg = chain(hipX - 8, hipY, p.legs[0][0], -p.legs[0][1], 54, 56);
-  const frontLeg = chain(hipX + 8, hipY, p.legs[1][0], -p.legs[1][1], 54, 56);
+function drawFighter(ctx: CanvasRenderingContext2D, f: Fighter, time: number, highlight: boolean, p: Pose = pose(f, time), prev?: Pose) {
+  const c = BY_ID[f.id];
+  const L = c.look;
+  const hurt = f.st === St.Hitstun || f.st === St.KO;
+  lx = -f.facing;
+  ctx.save();
+  ctx.translate(0, -f.y - p.yOff);
+  ctx.scale(f.facing * L.build * (1 + p.squash * 0.6), L.height * (1 - p.squash));
+  ctx.rotate(p.rot);
 
-  const dark = (col: string) => shade(col, -0.25);
-  const sleeve = L.head === 'annachi' || L.head === 'netaji' ? L.outfit : L.head === 'gully' ? L.outfit : L.outfit;
+  const { hipX, hipY, neck, backArm, frontArm, backLeg, frontLeg } = rig(p);
+  const dark = (col: string) => shade(col, -0.3);
+  const sleeve = L.outfit;
   const pants = L.head === 'annachi' ? '#f4f1e8' : L.head === 'netaji' ? '#f2ead3' : L.outfit2 === '#f5f5f0' ? L.outfit : L.outfit2;
+  const shoeCol = L.head === 'gully' ? '#6b4a2b' : L.head === 'swami' ? '#7a4a2a' : '#1d1714';
 
   // Don Dhandha's shadow moves a beat early.
   if (c.id === 'DDN') {
@@ -393,44 +598,64 @@ function drawFighter(ctx: CanvasRenderingContext2D, f: Fighter, time: number, hi
     ctx.beginPath(); ctx.ellipse(30, -4 + f.y + p.yOff, 70, 10, 0, 0, TAU); ctx.fill(); ctx.restore();
   }
 
-  // back limbs
+  // motion smear behind the striking hand or foot
+  if (prev && p.reach && f.st === St.Attack) {
+    const now = rig(p), was = rig(prev);
+    const [a, b] = p.reach === 'hand' ? [was.frontArm[2], now.frontArm[2]] : [was.frontLeg[2], now.frontLeg[2]];
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (d > 10) {
+      const sg = ctx.createLinearGradient(a[0], a[1], b[0], b[1]);
+      sg.addColorStop(0, 'rgba(255,255,255,0)'); sg.addColorStop(1, hexA(c.palette[1], 0.55));
+      ctx.strokeStyle = sg; ctx.lineCap = 'round'; ctx.lineWidth = 20;
+      ctx.beginPath(); ctx.moveTo(a[0] - (b[0] - a[0]) * 0.6, a[1] - (b[1] - a[1]) * 0.6); ctx.lineTo(b[0], b[1]); ctx.stroke();
+    }
+  }
+
+  // back limbs, darker because they are further from the light
   limb(ctx, backLeg, 22, dark(pants));
-  blob(ctx, backLeg[2][0] + 6, backLeg[2][1], 10, '#1d1714');
+  shoe(ctx, backLeg, shade(shoeCol, -0.2));
   limb(ctx, backArm, 18, dark(sleeve));
-  blob(ctx, backArm[2][0], backArm[2][1], 9, L.skin);
+  blob(ctx, backArm[2][0], backArm[2][1], 9, shade(L.skin, -0.2));
   if (p.prop > 0) drawProp(ctx, c, backArm[2][0], backArm[2][1], Math.atan2(backArm[2][1] - backArm[1][1], backArm[2][0] - backArm[1][0]) * -1 + Math.PI / 2);
   else if (c.id === 'BBL' || c.id === 'DDN') drawProp(ctx, c, backArm[2][0], backArm[2][1], c.id === 'DDN' ? 0.2 : Math.PI);
 
   // front leg
   limb(ctx, frontLeg, 22, pants);
-  blob(ctx, frontLeg[2][0] + 6, frontLeg[2][1], 10, L.head === 'gully' ? '#6b4a2b' : '#1d1714');
+  shoe(ctx, frontLeg, shoeCol);
 
-  // veshti and long kurta drape over the legs
+  // veshti and long kurta drape over the legs, swinging with the body
   if (L.head === 'annachi' || L.head === 'netaji' || L.head === 'swami') {
-    ctx.beginPath();
     const len = L.head === 'annachi' ? 100 : L.head === 'swami' ? 104 : 58;
-    ctx.moveTo(hipX - 30, hipY - 10);
-    ctx.lineTo(hipX + 30, hipY - 10);
-    ctx.lineTo(hipX + 34 + Math.sin(p.lean) * 10, Math.min(-6, hipY + len));
-    ctx.lineTo(hipX - 34, Math.min(-6, hipY + len));
-    ctx.closePath();
-    ctx.fillStyle = L.head === 'swami' ? L.outfit : L.head === 'annachi' ? '#f4f1e8' : L.outfit;
-    ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#120d0a'; ctx.stroke();
-    if (L.head === 'annachi') { ctx.fillStyle = L.trim; ctx.fillRect(hipX - 34, Math.min(-6, hipY + len) - 9, 68, 7); }
+    const hem = Math.min(-6, hipY + len);
+    const sway = Math.sin(time * 0.1) * 3 - f.vx * f.facing * 1.5 + (frontLeg[1][0] - hipX) * 0.25;
+    const drape = new Path2D();
+    drape.moveTo(hipX - 30, hipY - 10);
+    drape.lineTo(hipX + 30, hipY - 10);
+    drape.quadraticCurveTo(hipX + 38 + Math.sin(p.lean) * 10, (hipY + hem) / 2, hipX + 34 + sway + Math.sin(p.lean) * 10, hem);
+    drape.lineTo(hipX - 34 + sway * 0.5, hem);
+    drape.closePath();
+    const base = L.head === 'swami' ? L.outfit : L.head === 'annachi' ? '#f4f1e8' : L.outfit;
+    const dg = ctx.createLinearGradient(hipX - 34, 0, hipX + 34, 0);
+    dg.addColorStop(0, shade(base, lx < 0 ? 0.12 : -0.25)); dg.addColorStop(0.5, base); dg.addColorStop(1, shade(base, lx < 0 ? -0.25 : 0.12));
+    ctx.fillStyle = dg; ctx.fill(drape); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke(drape);
+    // fold lines
+    ctx.strokeStyle = 'rgba(0,0,0,.14)'; ctx.lineWidth = 2;
+    for (const fx of [-14, 8]) { ctx.beginPath(); ctx.moveTo(hipX + fx, hipY); ctx.lineTo(hipX + fx * 1.3 + sway * 0.5, hem - 4); ctx.stroke(); }
+    if (L.head === 'annachi') { ctx.fillStyle = L.trim; ctx.fillRect(hipX - 34 + sway * 0.5, hem - 9, 68 + sway * 0.5, 7); }
   }
 
-  // torso
+  // torso, shaded as a rounded form with a rim of arena light
   ctx.save();
   ctx.translate(hipX, hipY);
   ctx.rotate(p.lean);
-  const g = ctx.createLinearGradient(-34, 0, 34, 0);
-  g.addColorStop(0, shade(L.outfit, -0.15));
-  g.addColorStop(0.6, L.outfit);
-  g.addColorStop(1, shade(L.outfit, 0.15));
+  const torso = new Path2D();
+  torso.moveTo(-30, 6); torso.lineTo(30, 6); torso.lineTo(36, -86); torso.quadraticCurveTo(0, -100, -36, -86); torso.closePath();
+  const g = ctx.createRadialGradient(lx * -14 + 6, -64, 6, 0, -44, 70);
+  g.addColorStop(0, shade(L.outfit, 0.24));
+  g.addColorStop(0.55, L.outfit);
+  g.addColorStop(1, shade(L.outfit, -0.35));
   ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.moveTo(-30, 6); ctx.lineTo(30, 6); ctx.lineTo(36, -86); ctx.quadraticCurveTo(0, -100, -36, -86); ctx.closePath();
-  ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#120d0a'; ctx.stroke();
+  ctx.fill(torso); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke(torso);
   // outfit details
   switch (L.head) {
     case 'businessman':
@@ -455,15 +680,20 @@ function drawFighter(ctx: CanvasRenderingContext2D, f: Fighter, time: number, hi
       break;
     case 'netaji':
       ctx.fillStyle = '#d9d0b8'; for (let i = 0; i < 4; i++) ctx.fillRect(-2, -80 + i * 14, 4, 4);
-      ctx.fillStyle = L.trim; ctx.beginPath(); ctx.arc(-16, -64, 7, 0, TAU); ctx.fill(); ctx.strokeStyle = '#120d0a'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = L.trim; ctx.beginPath(); ctx.arc(-16, -64, 7, 0, TAU); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
       break;
     case 'gully':
       ctx.strokeStyle = 'rgba(0,0,0,.22)'; ctx.lineWidth = 4;
       for (let i = -24; i <= 24; i += 12) { ctx.beginPath(); ctx.moveTo(i, 4); ctx.lineTo(i * 1.2, -88); ctx.stroke(); }
       for (let j = -80; j < 0; j += 14) { ctx.beginPath(); ctx.moveTo(-32, j); ctx.lineTo(32, j); ctx.stroke(); }
-      ctx.fillStyle = '#c9a24a'; ctx.fillRect(-14, -4, 28, 10); ctx.strokeStyle = '#120d0a'; ctx.lineWidth = 2; ctx.strokeRect(-14, -4, 28, 10);
+      ctx.fillStyle = '#c9a24a'; ctx.fillRect(-14, -4, 28, 10); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.strokeRect(-14, -4, 28, 10);
       break;
   }
+  // the head casts a soft shadow on the chest; a rim of arena light runs down the back
+  ctx.save(); ctx.clip(torso);
+  ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(8, -90, 26, 12, 0, 0, TAU); ctx.fill();
+  ctx.restore();
+  rim(ctx, torso, 8);
   ctx.restore();
 
   // flowing scarves
@@ -475,16 +705,28 @@ function drawFighter(ctx: CanvasRenderingContext2D, f: Fighter, time: number, hi
     ctx.lineTo(neck[0] - 64, neck[1] + 38 + flap * 2);
     ctx.quadraticCurveTo(neck[0] - 36, neck[1] + 44, neck[0] - 4, neck[1] + 22);
     ctx.closePath();
-    ctx.fillStyle = L.trim; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#120d0a'; ctx.stroke();
+    const sg = ctx.createLinearGradient(neck[0], neck[1], neck[0] - 70, neck[1] + 30);
+    sg.addColorStop(0, shade(L.trim, 0.15)); sg.addColorStop(1, shade(L.trim, -0.3));
+    ctx.fillStyle = sg; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
   }
 
   drawHead(ctx, c, neck[0] + 4, neck[1] - 26, p.head + p.lean * 0.5, time + f.x, hurt);
 
   // front arm last so strikes read clearly
   limb(ctx, frontArm, 18, sleeve);
-  blob(ctx, frontArm[2][0], frontArm[2][1], 10, L.skin);
+  blob(ctx, frontArm[2][0], frontArm[2][1], 10.5, L.skin);
+  ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.lineWidth = 1.5; // knuckles
+  ctx.beginPath(); ctx.arc(frontArm[2][0] + 3, frontArm[2][1], 6, -0.9, 0.9); ctx.stroke();
   if (c.id === 'ANN') { ctx.fillStyle = '#e3b341'; ctx.fillRect(frontArm[2][0] - 8, frontArm[2][1] - 14, 10, 8); }
   if (c.id === 'DDN') blob(ctx, frontArm[2][0] + 4, frontArm[2][1] - 4, 3, '#c9a24a');
+  // A burst of light over the body on the first frames of a hit (cheaper than a canvas filter on phones).
+  if (f.st === St.Hitstun && f.t < 4) {
+    ctx.globalCompositeOperation = 'lighter';
+    const fg = ctx.createRadialGradient(hipX + 10, hipY - 50, 10, hipX + 10, hipY - 50, 110);
+    fg.addColorStop(0, `rgba(255,250,230,${0.55 - f.t * 0.12})`); fg.addColorStop(1, 'rgba(255,250,230,0)');
+    ctx.fillStyle = fg; ctx.fillRect(hipX - 100, hipY - 160, 220, 220);
+    ctx.globalCompositeOperation = 'source-over';
+  }
 
   if (highlight) {
     ctx.beginPath();
@@ -495,9 +737,11 @@ function drawFighter(ctx: CanvasRenderingContext2D, f: Fighter, time: number, hi
 }
 
 function shade(hex: string, amt: number): string {
-  const n = parseInt(hex.slice(1), 16);
+  let r: number, g: number, b: number;
+  if (hex.startsWith('rgb')) [r, g, b] = hex.match(/\d+/g)!.map(Number);
+  else { const n = parseInt(hex.slice(1), 16); r = n >> 16; g = (n >> 8) & 255; b = n & 255; }
   const ch = (v: number) => Math.max(0, Math.min(255, Math.round(amt < 0 ? v * (1 + amt) : v + (255 - v) * amt)));
-  return `rgb(${ch(n >> 16)},${ch((n >> 8) & 255)},${ch(n & 255)})`;
+  return `rgb(${ch(r)},${ch(g)},${ch(b)})`;
 }
 
 // ---------- arenas ----------
@@ -817,6 +1061,9 @@ export class Renderer {
   fx = new Fx2();
   time = 0;
   private trail: { x: number; y: number }[][] = [[], []];
+  private poses: (Pose | null)[] = [null, null];
+  private lastPoses: (Pose | null)[] = [null, null];
+  private lastFrame = -1;
   private cut: { id: CoinId; text: string; sub: string; t: number } | null = null;
   private cutArt = new Map<CoinId, HTMLCanvasElement>();
   private flash = 0;
@@ -880,9 +1127,25 @@ export class Renderer {
     ctx.translate(W / 2 + sx, GROUND + sy);
     ctx.scale(this.zoom, this.zoom);
     ctx.translate(-this.camX, 0);
-    for (const f of s.f) { // contact shadows
-      ctx.fillStyle = 'rgba(0,0,0,.35)';
-      ctx.beginPath(); ctx.ellipse(f.x, 2, 60 - Math.min(40, f.y * 0.15), 10, 0, 0, TAU); ctx.fill();
+    for (const f of s.f) { // soft contact shadows that shrink and fade as a fighter leaves the ground
+      const k = Math.max(0.35, 1 - f.y / 260);
+      const sg = ctx.createRadialGradient(f.x, 2, 4, f.x, 2, 70 * k);
+      sg.addColorStop(0, `rgba(0,0,0,${0.55 * k})`); sg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = sg;
+      ctx.save(); ctx.translate(f.x, 2); ctx.scale(1, 0.18); ctx.translate(-f.x, -2);
+      ctx.beginPath(); ctx.arc(f.x, 2, 70 * k, 0, TAU); ctx.fill(); ctx.restore();
+    }
+    rimColor = ar.accent;
+    // Ease each fighter's pose toward this frame's target. Strikes and hits snap faster than walking or idling.
+    const advanced = s.frame !== this.lastFrame;
+    this.lastFrame = s.frame;
+    for (let i = 0; i < 2; i++) {
+      const f = s.f[i];
+      const target = pose(f, this.time);
+      const old = this.poses[i];
+      const k = f.st === St.Attack ? 0.6 : f.st === St.Hitstun && f.t < 4 ? 0.75 : f.st === St.Jump || f.land > 0 ? 0.45 : 0.28;
+      if (advanced) this.lastPoses[i] = old;
+      this.poses[i] = old && !this.reduced ? blendPose(old, target, k) : target;
     }
     // the fighter who is not attacking is drawn first
     const order = s.f[0].st === St.Attack ? [1, 0] : [0, 1];
@@ -898,13 +1161,12 @@ export class Renderer {
           const g = tr[k];
           if (!g) continue;
           ctx.save(); ctx.globalAlpha = 0.18 * (1 - k / 8); ctx.translate(g.x, 0);
-          ctx.filter = 'brightness(1.8) saturate(2)';
-          drawFighter(ctx, { ...f, y: g.y }, this.time, false);
+          drawFighter(ctx, { ...f, y: g.y }, this.time, false, this.poses[i]!);
           ctx.restore();
         }
       }
       ctx.save(); ctx.translate(f.x, 0);
-      drawFighter(ctx, f, this.time, hud.showCue[i] && critCueOpen(s, i));
+      drawFighter(ctx, f, this.time, hud.showCue[i] && critCueOpen(s, i), this.poses[i]!, this.reduced ? undefined : this.lastPoses[i] ?? undefined);
       ctx.restore();
     }
     for (const p of s.proj) this.drawProjectile(ctx, s, p.owner, p.x, p.y, p.vx);
@@ -1095,8 +1357,9 @@ export function drawPortrait(canvas: HTMLCanvasElement, id: CoinId, time: number
   const f: Fighter = {
     id, x: 0, y: 0, vx: 0, vy: 0, facing: 1, hp: MAX_HP, st: win ? St.Win : St.Idle, t: time, strike: -1, hitsLanded: 0,
     confirmed: false, chain: 0, crit: false, lastHurt: 0, stun: 0, prev: 0, buf: 0, bufAt: 0, comboHits: 0, comboAt: 0,
-    d1: 0, d1At: 0, d2: 0, d2At: 0,
+    d1: 0, d1At: 0, d2: 0, d2At: 0, land: 0, hurtH: 1, string: 0,
   };
+  rimColor = c.arena.accent;
   ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(0, 2, 60, 10, 0, 0, TAU); ctx.fill();
   drawFighter(ctx, f, time, false);
 }

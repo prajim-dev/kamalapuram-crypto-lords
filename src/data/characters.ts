@@ -124,13 +124,13 @@ export const CHARACTERS: Character[] = [
     palette: ['#e8772e', '#7b3fa0', '#46d4e6'],
     bio: 'A self-help celebrity who sells a seven-step enlightenment package for every worldly problem. Calm pauses, then cosmic theatrics.',
     traits: 'Glides, levitates briefly and lands with exaggerated serenity.',
-    walk: 4.8,
+    walk: 5.1,
     jump: 21,
     voice: { pitch: 110, wobble: 2, wave: 'triangle' },
     look: { skin: '#a8714a', hair: '#e9e4da', outfit: '#e8772e', outfit2: '#f0a050', trim: '#7b3fa0', head: 'swami', build: 1, height: 1.02 },
     arena: { name: 'The Enlightenment Express', sky: ['#1d0b33', '#5a3fa0'], ground: '#3a2d52', accent: '#46d4e6', ambience: 'chimes' },
     strikes: [
-      { name: 'Karma Clap', damage: 60, startup: 6, active: 3, recovery: 10, reach: 100, height: 'high', knockback: 4, hitstun: 14, fx: 'ring', sound: 'chime' },
+      { name: 'Karma Clap', damage: 60, startup: 5, active: 3, recovery: 10, reach: 100, height: 'high', knockback: 4, hitstun: 14, fx: 'ring', sound: 'chime' },
       { name: 'Chakra Checkmate', damage: 120, startup: 12, active: 6, recovery: 18, reach: 130, height: 'low', knockback: 9, hitstun: 20, fx: 'mandala', sound: 'whoosh' },
       { name: 'Cosmic Course Correction', damage: 100, startup: 9, active: 8, recovery: 16, reach: 95, height: 'mid', knockback: 8, hitstun: 18, dash: 12, lift: true, fx: 'mandala', sound: 'chime' },
       { name: 'Moksha Meteor', damage: 120, startup: 16, active: 5, recovery: 20, reach: 115, height: 'mid', knockback: 13, hitstun: 22, lift: true, fx: 'ring', sound: 'boom' },
@@ -228,7 +228,7 @@ export const CHARACTERS: Character[] = [
     strikes: [
       { name: 'Ledger Jab', damage: 60, startup: 6, active: 3, recovery: 11, reach: 95, height: 'high', knockback: 4, hitstun: 14, fx: 'shadow', sound: 'snap' },
       { name: 'Black-Book Breaker', damage: 120, startup: 13, active: 4, recovery: 18, reach: 115, height: 'mid', knockback: 11, hitstun: 21, fx: 'paper', sound: 'clang' },
-      { name: 'Smoke-and-Mirrors', damage: 120, startup: 8, active: 6, recovery: 20, reach: 90, height: 'mid', knockback: 8, hitstun: 18, dash: 18, fx: 'smoke', sound: 'whoosh' },
+      { name: 'Smoke-and-Mirrors', damage: 120, startup: 9, active: 6, recovery: 22, reach: 90, height: 'mid', knockback: 8, hitstun: 18, dash: 15, fx: 'smoke', sound: 'whoosh' },
       { name: 'Final Settlement', damage: 100, startup: 17, active: 30, recovery: 22, reach: 0, height: 'low', knockback: 12, hitstun: 22, projectile: { speed: 8, life: 60, size: 70 }, fx: 'coins', sound: 'boom' },
     ],
     combos: [
@@ -242,7 +242,33 @@ export const BY_ID: Record<CoinId, Character> = Object.fromEntries(CHARACTERS.ma
 
 export const COIN_REWARD = { win: 100, loss: -25, cryptolord: 250, advocate: 100 };
 export const ATTEMPTS_PER_OPPONENT = 3;
-export const ROUND_SECONDS = 60;
+export const ROUND_SECONDS = 75;
+
+/**
+ * Fight tempo. The numbers above are written at arcade speed; this slows every strike down so
+ * wind-ups read clearly, hits land with weight and recovery is a real risk. 1 = arcade speed.
+ */
+export const TEMPO = 1.3;
+
+function paced(k: Strike): Strike {
+  return {
+    ...k,
+    startup: Math.round(k.startup * TEMPO),
+    active: Math.round(k.active * Math.sqrt(TEMPO)),
+    recovery: Math.round(k.recovery * TEMPO),
+    hitstun: Math.round(k.hitstun * TEMPO),
+    knockback: k.knockback * 0.8,
+    dash: k.dash && k.dash / Math.sqrt(TEMPO),
+    projectile: k.projectile && { ...k.projectile, speed: k.projectile.speed / TEMPO, life: Math.round(k.projectile.life * TEMPO) },
+  };
+}
+
+for (const c of CHARACTERS) {
+  c.walk /= Math.sqrt(TEMPO);
+  c.jump /= Math.sqrt(TEMPO);
+  c.strikes = c.strikes.map(paced) as Character['strikes'];
+  for (const cb of c.combos) cb.parts = cb.parts.map(paced) as Combo['parts'];
+}
 
 /** Moves 0 to 3 are the signature strikes; 4 to 6 and 7 to 9 are the parts of combo 1 and combo 2. */
 export function moveOf(c: Character, idx: number): Strike {

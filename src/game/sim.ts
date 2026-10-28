@@ -8,14 +8,22 @@ const STRIKE_BTNS = [BTN.S1, BTN.S2, BTN.S3, BTN.S4];
 
 export const STAGE_W = 1400;
 export const MAX_HP = 1000;
-const GRAVITY = 1.15;
+const GRAVITY = 1.15 / 1.3; // matches TEMPO in characters.ts so jumps keep their height but hang longer
+const WALK_ACCEL = 0.45; // walking builds up and bleeds off speed instead of starting and stopping dead
+const FRICTION = 0.82;
+const LANDING_LAG = 5; // frames a fighter needs to recover their footing after a jump
+const PUSHBACK = 2.2;
+/** Every strike lands for this share of its listed damage, so fights last long enough to read. */
+export const DAMAGE_SCALE = 0.7;
+/** Damage share for the 4th, 5th and later strikes of one unbroken string, so long strings cannot end a fight alone. */
+const PRORATE = [1, 1, 1, 0.8, 0.65, 0.5]; // the attacker is nudged back a little on every hit or block
 const BODY = 42;
 const HEAL_DELAY = 180; // 3 seconds without taking damage
 const HEAL_EVERY = 2; // +0.1 HP every 2 frames = 3 HP a second
-const COMBO_WINDOW = 14;
-const BUFFER = 6;
-const COMBO_GAP = 3; // frames between combo parts
-const MOTION_WINDOW = 18; // frames allowed between the two direction presses of a combo
+const COMBO_WINDOW = 18;
+const BUFFER = 8;
+const COMBO_GAP = 4; // frames between combo parts
+const MOTION_WINDOW = 22; // frames allowed between the two direction presses of a combo
 // Facing-relative direction codes recorded for combo inputs.
 const D_BACK = 1, D_FWD = 2, D_DOWN = 3;
 
@@ -34,7 +42,10 @@ export interface Fighter {
   prev: number;
   buf: number; bufAt: number;
   comboHits: number; comboAt: number;
+  string: number; // strikes landed in a row without the opponent recovering
   d1: number; d1At: number; d2: number; d2At: number; // last two direction presses, for combos
+  land: number; // landing-lag frames left
+  hurtH: number; // height of the last hit taken: 0 high, 1 mid, 2 low (drives the hit reaction)
 }
 
 export interface Projectile {
@@ -68,8 +79,8 @@ function fighter(id: CoinId, x: number, facing: 1 | -1): Fighter {
   return {
     id, x, y: 0, vx: 0, vy: 0, facing, hp: MAX_HP, st: St.Idle, t: 0,
     strike: -1, hitsLanded: 0, confirmed: false, chain: 0, crit: false,
-    lastHurt: -HEAL_DELAY, stun: 0, prev: 0, buf: 0, bufAt: -99, comboHits: 0, comboAt: -99,
-    d1: 0, d1At: -99, d2: 0, d2At: -99,
+    lastHurt: -HEAL_DELAY, stun: 0, prev: 0, buf: 0, bufAt: -99, comboHits: 0, comboAt: -99, string: 0,
+    d1: 0, d1At: -99, d2: 0, d2At: -99, land: 0, hurtH: 1,
   };
 }
 
@@ -110,7 +121,7 @@ function startStrike(s: SimState, f: Fighter, idx: number, chained: boolean) {
   f.chain = chained ? f.chain + 1 : 0;
   f.crit = chained && f.chain >= 2 && critCueOpen(s, i);
   f.st = St.Attack; f.t = 0; f.strike = idx; f.hitsLanded = 0; f.confirmed = false; f.buf = 0;
-  if (strikeOf(f).kind === 'jumpkick' && grounded(f)) { f.vy = 12; s.events.push({ k: 'jump', f: i }); }
+  if (strikeOf(f).kind === 'jumpkick' && grounded(f)) { f.vy = 10.5; s.events.push({ k: 'jump', f: i }); }
   s.events.push({ k: 'strike', f: i, s: idx });
 }
 
@@ -180,45 +191,51 @@ function control(s: SimState, i: number, input: number) {
 
   if (grounded(f)) f.facing = o.x >= f.x ? 1 : -1;
 
+  if (f.land > 0) { f.land--; f.vx *= FRICTION; return; }
+
   if (buffered >= 0) { startStrike(s, f, buffered, false); return; }
 
   const c = BY_ID[f.id];
   if (!grounded(f)) {
-    if (input & BTN.L) f.vx = Math.max(f.vx - 0.4, -c.walk);
-    if (input & BTN.R) f.vx = Math.min(f.vx + 0.4, c.walk);
+    if (input & BTN.L) f.vx = Math.max(f.vx - 0.15, -c.walk);
+    if (input & BTN.R) f.vx = Math.min(f.vx + 0.15, c.walk);
     return;
   }
-  if (input & BTN.G) { if (f.st !== St.Guard) f.t = 0; f.st = St.Guard; f.vx = 0; return; }
+  if (input & BTN.G) { if (f.st !== St.Guard) f.t = 0; f.st = St.Guard; f.vx *= FRICTION * 0.8; return; }
   if (input & BTN.U) {
     f.st = St.Jump; f.t = 0; f.vy = c.jump;
-    f.vx = input & BTN.L ? -c.walk : input & BTN.R ? c.walk : 0;
+    // Jumps carry the momentum you had, plus whatever direction is held.
+    const held = input & BTN.L ? -c.walk : input & BTN.R ? c.walk : 0;
+    f.vx = held ? (held + f.vx) / 2 + held * 0.15 : f.vx * 0.5;
     s.events.push({ k: 'jump', f: i });
     return;
   }
-  if (input & BTN.D) { if (f.st !== St.Crouch) f.t = 0; f.st = St.Crouch; f.vx = 0; return; }
+  if (input & BTN.D) { if (f.st !== St.Crouch) f.t = 0; f.st = St.Crouch; f.vx *= FRICTION * 0.8; return; }
   const dir = (input & BTN.R ? 1 : 0) - (input & BTN.L ? 1 : 0);
   if (dir !== 0) {
     if (f.st !== St.Walk) f.t = 0;
     f.st = St.Walk;
     // Walking backwards is a little slower, as in most fighting games.
-    f.vx = dir * c.walk * (dir === f.facing ? 1 : 0.8);
+    const target = dir * c.walk * (dir === f.facing ? 1 : 0.8);
+    f.vx += Math.max(-WALK_ACCEL * 2, Math.min(WALK_ACCEL * 2, (target - f.vx) * WALK_ACCEL));
   } else {
     if (f.st !== St.Idle) f.t = 0;
-    f.st = St.Idle; f.vx = 0;
+    f.st = St.Idle;
+    f.vx = Math.abs(f.vx) < 0.2 ? 0 : f.vx * FRICTION;
   }
 }
 
 function physics(s: SimState, i: number) {
   const f = s.f[i];
   const wasAir = !grounded(f);
-  if (f.st === St.Hitstun || f.st === St.Blockstun || f.st === St.KO) f.vx *= 0.88;
+  if (f.st === St.Hitstun || f.st === St.Blockstun || f.st === St.KO) f.vx *= grounded(f) ? 0.86 : 0.97;
   f.x += f.vx;
   if (wasAir || f.vy > 0) {
     f.y += f.vy;
     f.vy -= GRAVITY;
     if (f.y <= 0) {
       f.y = 0; f.vy = 0;
-      if (f.st === St.Jump) { f.st = St.Idle; f.t = 0; f.vx = 0; }
+      if (f.st === St.Jump) { f.st = St.Idle; f.t = 0; f.vx *= 0.4; f.land = LANDING_LAG; }
       s.events.push({ k: 'land', f: i });
     }
   }
@@ -244,35 +261,47 @@ function canHit(k: Strike, _att: Fighter, def: Fighter): boolean {
   return true;
 }
 
-function applyHit(s: SimState, ai: number, k: Strike, idx: number, dmg: number, crit: boolean, x: number) {
+/** Damage after the global scale and the string proration. `first` is true for the first hit of a strike. */
+export function scaledDamage(dmg: number, crit: boolean, stringLen: number): number {
+  const pr = PRORATE[Math.min(PRORATE.length - 1, Math.max(0, stringLen - 1))];
+  return Math.max(1, Math.round(dmg * DAMAGE_SCALE * pr * (crit ? 1.5 : 1)));
+}
+
+function applyHit(s: SimState, ai: number, k: Strike, idx: number, dmg: number, crit: boolean, x: number, first: boolean) {
   const att = s.f[ai];
   const def = s.f[1 - ai];
+  const inString = def.st === St.Hitstun || !grounded(def);
+  if (first) att.string = inString ? att.string + 1 : 1;
   const dir = def.x >= x ? 1 : -1;
   const blocking = def.st === St.Guard || (def.st === St.Blockstun);
   if (blocking && grounded(def)) {
-    const chip = Math.round(dmg * 0.15);
+    const chip = Math.round(dmg * DAMAGE_SCALE * 0.15);
     def.hp = Math.max(1, def.hp - chip);
     def.st = St.Blockstun; def.t = 0; def.stun = Math.round(k.hitstun * 0.6);
     def.vx = dir * k.knockback * 0.6;
     def.lastHurt = s.frame;
-    s.hitstop = 3;
+    if (grounded(att)) att.vx = -dir * PUSHBACK;
+    s.hitstop = 5;
     s.events.push({ k: 'block', f: 1 - ai, x: def.x, y: def.y + 110 });
     return;
   }
-  const total = crit ? Math.round(dmg * 1.5) : dmg;
+  const total = scaledDamage(dmg, crit, att.string);
   def.hp = Math.max(0, def.hp - total);
   def.lastHurt = s.frame;
   def.st = St.Hitstun; def.t = 0; def.stun = k.hitstun;
+  def.hurtH = k.height === 'high' ? 0 : k.height === 'low' ? 2 : 1;
   def.vx = dir * k.knockback;
-  if (k.lift || !grounded(def)) def.vy = Math.max(def.vy, 9);
+  if (k.lift || !grounded(def)) def.vy = Math.max(def.vy, 8);
+  if (grounded(att) && !k.dash) att.vx = -dir * PUSHBACK * 0.6;
   att.comboHits = s.frame - att.comboAt < 60 ? att.comboHits + 1 : 1;
   att.comboAt = s.frame;
-  s.hitstop = crit ? 10 : total >= 100 ? 6 : 4;
+  // Freeze-frames sell the weight of a hit: heavier strikes hold longer.
+  s.hitstop = crit ? 14 : dmg >= 100 ? 9 : dmg >= 60 ? 6 : 5;
   s.events.push({ k: 'hit', f: ai, s: idx, x: def.x, y: def.y + 110, dmg: total, crit, combo: att.comboHits });
   if (def.hp <= 0) {
-    def.st = St.KO; def.t = 0; def.vy = 10; def.vx = dir * 8;
+    def.st = St.KO; def.t = 0; def.vy = 9; def.vx = dir * 7;
     s.koAt = s.frame;
-    s.hitstop = 30;
+    s.hitstop = 40;
     s.events.push({ k: 'ko', f: 1 - ai });
   }
 }
@@ -303,7 +332,7 @@ function resolveStrike(s: SimState, i: number) {
   if (dx > 0 && dx <= k.reach + BODY && dy < 150 && canHit(k, f, o)) {
     f.hitsLanded++;
     f.confirmed = true;
-    applyHit(s, i, k, f.strike, Math.round(k.damage / hits), f.crit, f.x);
+    applyHit(s, i, k, f.strike, Math.round(k.damage / hits), f.crit, f.x, f.hitsLanded === 1);
   }
 }
 
@@ -315,7 +344,7 @@ function projectiles(s: SimState) {
     const o = s.f[1 - p.owner];
     const k = moveOf(BY_ID[s.f[p.owner].id], p.strike);
     if (Math.abs(o.x - p.x) < p.size / 2 + BODY && Math.abs(o.y + 90 - p.y) < 110 && canHit(k, s.f[p.owner], o)) {
-      applyHit(s, p.owner, k, p.strike, Math.round(k.damage / (k.hits ?? 1)), p.crit, p.x);
+      applyHit(s, p.owner, k, p.strike, Math.round(k.damage / (k.hits ?? 1)), p.crit, p.x, p.hitsLeft === (k.hits ?? 1));
       s.f[p.owner].confirmed = true;
       p.hitsLeft--;
       p.cool = 5;
@@ -333,7 +362,7 @@ function heal(s: SimState) {
 
 function finish(s: SimState) {
   if (s.koAt >= 0) {
-    if (s.frame - s.koAt > 70) {
+    if (s.frame - s.koAt > 90) {
       const w = s.f[0].hp > 0 ? 0 : s.f[1].hp > 0 ? 1 : 2;
       end(s, w as 0 | 1 | 2);
     }

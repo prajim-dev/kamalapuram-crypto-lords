@@ -6,10 +6,12 @@ import { BTN, critCueOpen, SimState, St } from './sim';
 
 export type Difficulty = 'easy' | 'medium' | 'hard';
 
+// react: frames between decisions. punish: chance of striking back while the player is stuck recovering
+// from a missed strike, which is what makes higher levels feel sharper rather than just faster.
 const PROFILE = {
-  easy: { combo: 0.12, react: 24, defend: 0.15, chain: 0.15, aggression: 0.35, crit: 0.1, smart: 0.2 },
-  medium: { combo: 0.25, react: 13, defend: 0.42, chain: 0.45, aggression: 0.55, crit: 0.4, smart: 0.55 },
-  hard: { combo: 0.4, react: 7, defend: 0.68, chain: 0.8, aggression: 0.7, crit: 0.8, smart: 0.85 },
+  easy: { combo: 0.1, react: 30, defend: 0.15, chain: 0.15, aggression: 0.3, crit: 0.1, smart: 0.2, punish: 0.1 },
+  medium: { combo: 0.2, react: 20, defend: 0.34, chain: 0.4, aggression: 0.45, crit: 0.4, smart: 0.5, punish: 0.3 },
+  hard: { combo: 0.36, react: 10, defend: 0.66, chain: 0.8, aggression: 0.62, crit: 0.8, smart: 0.85, punish: 0.8 },
 };
 
 const STRIKES = [BTN.S1, BTN.S2, BTN.S3, BTN.S4];
@@ -57,13 +59,23 @@ export class Bot {
     if (--this.wait > 0 || f.st > St.Guard) return this.act(toward, away);
     this.wait = this.p.react + Math.floor(Math.random() * this.p.react * 0.6);
 
+    // Punish a strike that is still recovering.
+    if (o.st === St.Attack && f.st <= St.Walk) {
+      const ok = moveOf(BY_ID[o.id], o.strike);
+      const recovering = o.t >= ok.startup + ok.active && !ok.projectile;
+      if (recovering && Math.random() < this.p.punish) {
+        const idx = this.pickStrike(s, dist, -1);
+        if (idx >= 0) { this.plan = 'idle'; return STRIKES[idx]; }
+      }
+    }
+
     // React to an incoming strike.
     if (o.st === St.Attack && dist < 260 && Math.random() < this.p.defend) {
       const k = moveOf(BY_ID[o.id], o.strike);
       if (k.height === 'high' && Math.random() < this.p.smart) this.plan = 'crouch';
       else if (k.height === 'low' && Math.random() < this.p.smart * 0.6) { this.plan = 'jumpin'; this.hold = 1; return BTN.U | away; }
       else this.plan = 'guard';
-      this.hold = 14;
+      this.hold = 18;
       return this.act(toward, away);
     }
 
