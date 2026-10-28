@@ -49,6 +49,13 @@ export class App {
     });
     stage.querySelector('#pause')!.addEventListener('click', () => this.togglePause());
     addEventListener('pointerdown', () => audio.unlock(), { once: true });
+    // Phones and tablets go full screen on the first tap: browsers only allow it after a tap.
+    if (matchMedia('(pointer: coarse)').matches && fullscreenSupported()) {
+      addEventListener('click', (e) => {
+        if ((e.target as HTMLElement).closest?.('[aria-label="Full screen"]')) return; // that button toggles it itself
+        if (!document.fullscreenElement && !(document as Document & { webkitFullscreenElement?: Element }).webkitFullscreenElement) toggleFullscreen(document.documentElement);
+      }, { once: true, capture: true });
+    }
     addEventListener('keydown', () => audio.unlock(), { once: true });
   }
 
