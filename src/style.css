@@ -263,3 +263,40 @@ body.contrast .note, body.contrast .tag { color: #fff; }
   background: linear-gradient(transparent, rgba(18,16,48,.97) 35%);
 }
 .modal .detail h2 { display: none; }
+
+/* Lord portraits on result and versus screens scale with the stage, so the buttons below always fit. */
+canvas:where(.portrait) { display: block; height: min(320px, 26cqw); width: auto; margin: 0 auto; }
+.verdict-art { width: 13em; }
+@container (max-width: 760px) {
+  canvas:where(.portrait) { height: 21cqw; }
+  .verdict-art { display: none; }
+  .screen table th, .screen table td { padding: .2em .5em; }
+  .screen .card h2 { margin-bottom: .2em; }
+}
+#ui > .screen { overflow-y: auto; }
+.verdict-art canvas { height: min(250px, 19cqw); }
+.screen table th, .screen table td { padding: .25em .6em; }
+.screen .card .col[aria-live] h3 { margin: .3em 0 .1em; }
+.screen > .card { padding: 1em 1.4em; }
+.screen > .card h2.logo { font-size: min(2.2em, 4cqw) !important; margin: 0; }
+@container (max-width: 760px) {
+  .screen table th, .screen table td { padding: .12em .5em; }
+  .screen > .card { padding: .6em 1em; }
+}
+#ui > .screen { padding-bottom: 1.5%; }
+.screen .card .col[aria-live] { gap: .4em; }
+.screen .card .col[aria-live] p { margin: 0; }
+
+/* Thumb stick for phones and tablets */
+#touch .stick {
+  position: absolute; left: calc(2% + var(--b) * .2); bottom: calc(4% + var(--b) * .1); width: calc(var(--b) * 2.6); height: calc(var(--b) * 2.6);
+  border-radius: 50%; pointer-events: auto; touch-action: none; display: grid; place-items: center;
+  background: radial-gradient(circle, rgba(20,20,50,.25) 55%, rgba(255,255,255,.12) 56%, rgba(20,20,50,.35) 70%);
+  border: 2px solid rgba(255,255,255,.4);
+}
+#touch .stick .knob {
+  width: calc(var(--b) * 1.05); height: calc(var(--b) * 1.05); border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.75), rgba(242,140,40,.75) 60%, rgba(150,70,0,.8));
+  box-shadow: 0 4px 12px rgba(0,0,0,.45); transition: transform .08s ease-out;
+}
+#touch .stick.held .knob { transition: none; }

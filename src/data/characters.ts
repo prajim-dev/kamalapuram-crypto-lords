@@ -22,9 +22,10 @@ export interface Strike {
   fx: Fx;
   sound: 'snap' | 'thud' | 'whoosh' | 'boom' | 'chime' | 'clang';
   kind?: MoveKind; // body motion for combo parts; signature strikes animate by slot
+  crouch?: boolean; // thrown from a crouch, so high strikes pass over it
 }
 
-export type MoveKind = 'jab' | 'kick' | 'sweep' | 'uppercut' | 'jumpkick' | 'spin';
+export type MoveKind = 'jab' | 'kick' | 'sweep' | 'uppercut' | 'jumpkick' | 'spin' | 'airpunch' | 'airkick' | 'lowpunch' | 'lowkick';
 
 /** A combo is three moves played back to back. Every Lord uses the same buttons; the moves differ. */
 export interface Combo { name: string; parts: [Strike, Strike, Strike] }
@@ -43,6 +44,10 @@ const BASE: Record<MoveKind, Omit<Strike, 'name' | 'damage' | 'kind'>> = {
   uppercut: { startup: 6, active: 4, recovery: 12, reach: 95, height: 'mid', knockback: 2, hitstun: 24, dash: 4, lift: true, fx: 'spark', sound: 'clang' },
   jumpkick: { startup: 8, active: 6, recovery: 10, reach: 110, height: 'mid', knockback: 3, hitstun: 24, dash: 5, fx: 'ring', sound: 'whoosh' },
   spin: { startup: 5, active: 8, recovery: 10, reach: 115, height: 'mid', knockback: 2, hitstun: 22, hits: 2, fx: 'ring', sound: 'whoosh' },
+  airpunch: { startup: 4, active: 6, recovery: 8, reach: 105, height: 'mid', knockback: 3, hitstun: 20, fx: 'spark', sound: 'snap' },
+  airkick: { startup: 6, active: 8, recovery: 10, reach: 125, height: 'mid', knockback: 5, hitstun: 22, fx: 'ring', sound: 'whoosh' },
+  lowpunch: { startup: 4, active: 3, recovery: 9, reach: 95, height: 'mid', knockback: 2, hitstun: 18, fx: 'spark', sound: 'snap' },
+  lowkick: { startup: 6, active: 4, recovery: 14, reach: 130, height: 'low', knockback: 4, hitstun: 24, fx: 'dust', sound: 'thud' },
 };
 
 /** Builds one combo part. The last part hits harder, flies further and leaves you open if blocked. */
@@ -270,7 +275,20 @@ for (const c of CHARACTERS) {
   for (const cb of c.combos) cb.parts = cb.parts.map(paced) as Combo['parts'];
 }
 
-/** Moves 0 to 3 are the signature strikes; 4 to 6 and 7 to 9 are the parts of combo 1 and combo 2. */
+/**
+ * Moves every Lord shares, in the air and crouching. Strike 1 or 2 punches, Strike 3 or 4 kicks.
+ * Each Lord's persona still shapes how they look.
+ */
+export const AIR_PUNCH = 10, AIR_KICK = 11, LOW_PUNCH = 12, LOW_KICK = 13;
+const SHARED: Strike[] = [
+  paced(part('airpunch', 'Jumping punch', 50)),
+  paced(part('airkick', 'Jumping kick', 70)),
+  { ...paced(part('lowpunch', 'Crouching punch', 40)), crouch: true },
+  { ...paced(part('lowkick', 'Sweeping kick', 60)), crouch: true },
+];
+
+/** Moves 0 to 3 are the signature strikes; 4 to 6 and 7 to 9 are the parts of combo 1 and combo 2; 10 to 13 are shared air and crouch moves. */
 export function moveOf(c: Character, idx: number): Strike {
+  if (idx >= AIR_PUNCH) return SHARED[idx - AIR_PUNCH];
   return idx < 4 ? c.strikes[idx] : c.combos[Math.floor((idx - 4) / 3)].parts[(idx - 4) % 3];
 }
