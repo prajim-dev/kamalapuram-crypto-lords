@@ -1,0 +1,18 @@
+# Daily ping so the free Supabase project never pauses between players.
+# Needs two repository secrets: SUPABASE_URL and SUPABASE_KEY (the publishable key).
+# Without them the job does nothing and still passes.
+name: Keep Supabase awake
+on:
+  schedule:
+    - cron: '17 3 * * *' # 03:17 UTC daily (08:47 IST)
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh scripts/keep-awake.sh
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}

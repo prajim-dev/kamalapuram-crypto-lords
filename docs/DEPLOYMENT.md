@@ -65,7 +65,22 @@ In the Supabase dashboard, **Authentication → URL Configuration**:
 
 ## Keep Supabase awake
 
-Free Supabase projects pause after seven days without activity. Schedule one request a day. On Hostinger use **Advanced → Cron Jobs**, on Linux use `crontab -e`:
+Free Supabase projects pause after seven days without activity. The repository already includes a daily keep-awake job, so this only needs switching on once. Each ping is a single tiny request (about 30 a month), far inside the free plan.
+
+**Option A, GitHub Actions (built in).** `.github/workflows/keep-supabase-awake.yml` runs every day at 03:17 UTC. In the repository go to **Settings → Secrets and variables → Actions** and add two secrets:
+
+- `SUPABASE_URL`: your project URL, for example `https://your-ref.supabase.co`
+- `SUPABASE_KEY`: the publishable key
+
+Then open **Actions → Keep Supabase awake → Run workflow** once to check it prints `Supabase replied: "ok"`. Without the secrets the job does nothing and still passes, so forks are not affected. GitHub pauses scheduled jobs in repositories with no commits for 60 days; if that happens, re-enable it on the Actions tab or use option B.
+
+**Option B, a server cron job.** On Hostinger use **Advanced → Cron Jobs**; on Linux use `crontab -e`:
+
+```bash
+0 6 * * * SUPABASE_URL=https://YOUR-REF.supabase.co SUPABASE_KEY=YOUR_PUBLISHABLE_KEY sh /path/to/scripts/keep-awake.sh > /dev/null
+```
+
+or without the script:
 
 ```bash
 0 6 * * * curl -s -X POST "https://YOUR-REF.supabase.co/rest/v1/rpc/ping" -H "apikey: YOUR_PUBLISHABLE_KEY" -H "Content-Type: application/json" -d '{}' > /dev/null

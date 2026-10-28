@@ -43,7 +43,7 @@ Solo and local play work without any backend. Accounts, saved coins and online r
 
 Online fights use Supabase Realtime only to find each other and exchange connection details. The fight itself runs directly between the two browsers over WebRTC, falling back to relaying inputs through Realtime when a direct connection is blocked.
 
-Free Supabase projects pause after a week without traffic. A daily request keeps it awake, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#keep-supabase-awake).
+Free Supabase projects pause after a week without traffic. The included daily job (`.github/workflows/keep-supabase-awake.yml`, or `scripts/keep-awake.sh` from any cron) keeps it awake; add the `SUPABASE_URL` and `SUPABASE_KEY` repository secrets to switch it on. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#keep-supabase-awake).
 
 ## Deploy
 
