@@ -1,6 +1,6 @@
 // Runs one fight: fixed 60 Hz simulation, rendering, sound and effects. Online play swaps in its own stepper.
 
-import { BY_ID, CoinId } from '../data/characters';
+import { BY_ID, CoinId, moveOf } from '../data/characters';
 import { audio } from './audio';
 import { Renderer, HudInfo } from './render';
 import { createSim, SimEvent, SimState, step, St } from './sim';
@@ -10,7 +10,8 @@ export interface MatchSetup {
   p2: CoinId;
   arena: CoinId;
   labels: [string, string];
-  status: string;
+  /** HUD line under the timer; a function is re-read every frame. */
+  status: string | (() => string);
   critWindow: number;
   cueFor: [boolean, boolean];
   /** Returns this frame's buttons for both fighters. */
@@ -101,15 +102,16 @@ export class Match {
       const c = BY_ID[f.id];
       switch (e.k) {
         case 'strike': {
-          const k = c.strikes[e.s];
-          if (e.s > 0) audio.voice(f.id, 'attack');
+          const k = moveOf(c, e.s);
+          if (e.s > 0 && (e.s < 4 || e.s === 4 || e.s === 7)) audio.voice(f.id, 'attack');
+          if (e.s === 4 || e.s === 7) this.r.fx.text(f.x, f.y + 290, c.combos[e.s === 4 ? 0 : 1].name.toUpperCase(), '#7ff7ea', 34);
           audio.sfx('whoosh', 0.5);
           if (k.fx === 'bubble') this.r.fx.burst('bubble', f.x + f.facing * 40, 230, '#fff', f.facing);
           if (k.fx === 'smoke' || k.fx === 'shadow') this.r.fx.burst('smoke', f.x, 100, '#999', 0);
           break;
         }
         case 'hit': {
-          const k = c.strikes[e.s];
+          const k = moveOf(c, e.s);
           const o = s.f[1 - e.f];
           audio.sfx(k.sound, e.dmg / 100);
           audio.voice(o.id, o.st === St.KO ? 'ko' : 'hurt');
@@ -117,14 +119,17 @@ export class Match {
           this.r.fx.burst('spark', e.x, e.y, '#fff6c0', f.facing);
           this.r.shake = Math.min(18, e.dmg / 6 + (e.crit ? 10 : 0));
           this.r.fx.text(e.x, e.y + 60, `-${Math.round(e.dmg / 10)}`, '#ffe08a', 28);
-          if (e.crit) { this.r.fx.text(e.x, e.y + 110, 'CRITICAL!', '#ff5a3c', 54); audio.sfx('crit'); }
+          this.r.fx.star(e.x, e.y, '#fff6c0', e.crit ? 30 : 16);
+          if (e.crit) { this.r.cutIn(f.id, 'CRITICAL!', k.name); audio.sfx('crit'); }
+          else if (e.s === 6 || e.s === 9) { this.r.fx.text(e.x, e.y + 120, `${k.name.toUpperCase()}!`, '#fff36b', 40); this.r.shake = 16; }
+          else if (e.s === 3 && e.dmg >= 80) this.r.fx.text(e.x, e.y + 120, k.name.toUpperCase(), '#fff36b', 30);
           this.combo[e.f] = e.combo;
           break;
         }
         case 'block': audio.sfx('block'); this.r.fx.burst('ring', e.x, e.y, '#9ad', 0); break;
         case 'jump': audio.sfx('jump'); if (Math.random() < 0.4) audio.voice(f.id, 'jump'); break;
         case 'land': audio.sfx('land'); this.r.fx.burst('dust', f.x, 4, '#ccc', 0, 0.4); break;
-        case 'ko': audio.sfx('ko'); break;
+        case 'ko': audio.sfx('ko'); { const w = s.f[1 - e.f]; this.r.cutIn(w.id, 'K.O.!', BY_ID[w.id].name); } break;
         case 'cue': if (this.setup.cueFor[e.f]) audio.sfx('cue'); break;
       }
     }
@@ -136,7 +141,7 @@ export class Match {
     const hud: HudInfo = {
       names: [BY_ID[s.f[0].id].name, BY_ID[s.f[1].id].name],
       labels: this.setup.labels,
-      status: this.setup.status,
+      status: typeof this.setup.status === 'function' ? this.setup.status() : this.setup.status,
       combo: this.combo,
       showCue: this.setup.cueFor,
     };

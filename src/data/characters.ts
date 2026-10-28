@@ -21,6 +21,38 @@ export interface Strike {
   lift?: boolean; // launches the fighter briefly into the air (dodges low strikes)
   fx: Fx;
   sound: 'snap' | 'thud' | 'whoosh' | 'boom' | 'chime' | 'clang';
+  kind?: MoveKind; // body motion for combo parts; signature strikes animate by slot
+}
+
+export type MoveKind = 'jab' | 'kick' | 'sweep' | 'uppercut' | 'jumpkick' | 'spin';
+
+/** A combo is three moves played back to back. Every Lord uses the same buttons; the moves differ. */
+export interface Combo { name: string; parts: [Strike, Strike, Strike] }
+
+/** Button sequences, the same for every Lord. Directions are relative to the way you face. */
+export const COMBO_INPUTS = [
+  { label: 'Down, Forward + Strike 1', keys: ['▼', '▶', '1'] },
+  { label: 'Back, Forward + Strike 2', keys: ['◀', '▶', '2'] },
+] as const;
+export const COMBO_TOTAL = 180;
+
+const BASE: Record<MoveKind, Omit<Strike, 'name' | 'damage' | 'kind'>> = {
+  jab: { startup: 4, active: 3, recovery: 8, reach: 100, height: 'high', knockback: 2, hitstun: 22, dash: 3, fx: 'spark', sound: 'snap' },
+  kick: { startup: 6, active: 4, recovery: 10, reach: 120, height: 'mid', knockback: 2, hitstun: 22, dash: 3, fx: 'dust', sound: 'thud' },
+  sweep: { startup: 7, active: 4, recovery: 12, reach: 125, height: 'low', knockback: 2, hitstun: 22, dash: 2, fx: 'dust', sound: 'thud' },
+  uppercut: { startup: 6, active: 4, recovery: 12, reach: 95, height: 'mid', knockback: 2, hitstun: 24, dash: 4, lift: true, fx: 'spark', sound: 'clang' },
+  jumpkick: { startup: 8, active: 6, recovery: 10, reach: 110, height: 'mid', knockback: 3, hitstun: 24, dash: 5, fx: 'ring', sound: 'whoosh' },
+  spin: { startup: 5, active: 8, recovery: 10, reach: 115, height: 'mid', knockback: 2, hitstun: 22, hits: 2, fx: 'ring', sound: 'whoosh' },
+};
+
+/** Builds one combo part. The last part hits harder, flies further and leaves you open if blocked. */
+function part(kind: MoveKind, name: string, damage: number, last = false, extra: Partial<Strike> = {}): Strike {
+  const b = BASE[kind];
+  return { ...b, name, damage, kind, ...(last ? { knockback: 12, hitstun: 26, recovery: b.recovery + 12 } : {}), ...extra };
+}
+
+function combo(name: string, a: [MoveKind, string, number], b: [MoveKind, string, number], c: [MoveKind, string, number], finish: Partial<Strike> = {}): Combo {
+  return { name, parts: [part(a[0], a[1], a[2]), part(b[0], b[1], b[2]), part(c[0], c[1], c[2], true, finish)] };
 }
 
 export interface Look {
@@ -56,6 +88,7 @@ export interface Character {
   look: Look;
   arena: Arena;
   strikes: [Strike, Strike, Strike, Strike];
+  combos: [Combo, Combo];
 }
 
 export const CHARACTERS: Character[] = [
@@ -78,6 +111,10 @@ export const CHARACTERS: Character[] = [
       { name: 'Paperwork Tsunami', damage: 100, startup: 10, active: 30, recovery: 16, reach: 0, height: 'mid', knockback: 3, hitstun: 14, hits: 3, projectile: { speed: 10, life: 70, size: 80 }, fx: 'paper', sound: 'whoosh' },
       { name: 'Hostile Takeover', damage: 120, startup: 14, active: 6, recovery: 20, reach: 105, height: 'low', knockback: 12, hitstun: 22, dash: 11, fx: 'coins', sound: 'boom' },
     ],
+    combos: [
+      combo('Leveraged Buyout', ['jab', 'Term Sheet', 40], ['jab', 'Due Diligence', 40], ['kick', 'Board Ousting', 100], { fx: 'coins', sound: 'boom' }),
+      combo('Golden Parachute', ['kick', 'Quarterly Kick', 50], ['uppercut', 'Stock Split', 60], ['jumpkick', 'Golden Parachute', 70], { fx: 'coins', sound: 'boom' }),
+    ],
   },
   {
     id: 'OMN',
@@ -97,6 +134,10 @@ export const CHARACTERS: Character[] = [
       { name: 'Chakra Checkmate', damage: 120, startup: 12, active: 6, recovery: 18, reach: 130, height: 'low', knockback: 9, hitstun: 20, fx: 'mandala', sound: 'whoosh' },
       { name: 'Cosmic Course Correction', damage: 100, startup: 9, active: 8, recovery: 16, reach: 95, height: 'mid', knockback: 8, hitstun: 18, dash: 12, lift: true, fx: 'mandala', sound: 'chime' },
       { name: 'Moksha Meteor', damage: 120, startup: 16, active: 5, recovery: 20, reach: 115, height: 'mid', knockback: 13, hitstun: 22, lift: true, fx: 'ring', sound: 'boom' },
+    ],
+    combos: [
+      combo('Enlightenment Express', ['spin', 'Aura Spin', 50], ['jab', 'Third-Eye Poke', 40], ['uppercut', 'Ascension Uppercut', 90], { fx: 'mandala', sound: 'chime' }),
+      combo('Levitation Loophole', ['jumpkick', 'Floating Kick', 70], ['kick', 'Mid-Air Sermon', 50], ['sweep', 'Grounding Sweep', 60], { fx: 'mandala', sound: 'chime' }),
     ],
   },
   {
@@ -118,6 +159,10 @@ export const CHARACTERS: Character[] = [
       { name: 'Flyover Flip', damage: 100, startup: 11, active: 6, recovery: 16, reach: 100, height: 'mid', knockback: 9, hitstun: 18, dash: 8, lift: true, fx: 'dust', sound: 'thud' },
       { name: 'Inauguration Impact', damage: 120, startup: 15, active: 5, recovery: 20, reach: 115, height: 'low', knockback: 11, hitstun: 22, fx: 'confetti', sound: 'boom' },
     ],
+    combos: [
+      combo('Foundation Stone', ['jab', 'Ribbon Jab', 40], ['kick', 'Plaque Kick', 60], ['sweep', 'Ground-Breaking Sweep', 80], { fx: 'confetti', sound: 'boom' }),
+      combo('Grand Opening', ['uppercut', 'Banner Lift', 50], ['jumpkick', 'Flyover Kick', 70], ['kick', 'Inauguration Boot', 60], { fx: 'confetti', sound: 'boom' }),
+    ],
   },
   {
     id: 'NNT',
@@ -137,6 +182,10 @@ export const CHARACTERS: Character[] = [
       { name: 'Manifesto Maelstrom', damage: 120, startup: 13, active: 8, recovery: 18, reach: 125, height: 'mid', knockback: 8, hitstun: 20, hits: 3, fx: 'paper', sound: 'whoosh' },
       { name: 'Rally Rush', damage: 100, startup: 8, active: 8, recovery: 17, reach: 95, height: 'mid', knockback: 10, hitstun: 18, dash: 13, fx: 'spark', sound: 'thud' },
       { name: 'Landslide Landing', damage: 120, startup: 16, active: 5, recovery: 20, reach: 120, height: 'low', knockback: 12, hitstun: 22, lift: true, fx: 'confetti', sound: 'boom' },
+    ],
+    combos: [
+      combo('Whistle-Stop Tour', ['jab', 'Handshake Jab', 40], ['jab', 'Photo-Op Jab', 40], ['jumpkick', 'Podium Leap', 100], { fx: 'confetti', sound: 'boom' }),
+      combo('Push Notification Blitz', ['kick', 'Ping Kick', 50], ['kick', 'Reminder Kick', 50], ['spin', 'Unsubscribe Spin', 80], { fx: 'bubble', sound: 'boom' }),
     ],
   },
   {
@@ -158,6 +207,10 @@ export const CHARACTERS: Character[] = [
       { name: 'Queue Jumper', damage: 100, startup: 9, active: 7, recovery: 17, reach: 90, height: 'low', knockback: 9, hitstun: 18, dash: 14, fx: 'dust', sound: 'thud' },
       { name: 'Gully Earthquake', damage: 120, startup: 16, active: 6, recovery: 21, reach: 170, height: 'low', knockback: 11, hitstun: 22, fx: 'dust', sound: 'boom' },
     ],
+    combos: [
+      combo('Lane Dash', ['jab', 'Corner Jab', 50], ['sweep', 'Pothole Sweep', 60], ['uppercut', 'Rooftop Uppercut', 70], { fx: 'dust', sound: 'boom' }),
+      combo('Rooftop Run', ['kick', 'Wall Kick', 40], ['jumpkick', 'Terrace Leap', 80], ['sweep', 'Gutter Sweep', 60], { fx: 'dust', sound: 'boom' }),
+    ],
   },
   {
     id: 'DDN',
@@ -178,6 +231,10 @@ export const CHARACTERS: Character[] = [
       { name: 'Smoke-and-Mirrors', damage: 120, startup: 8, active: 6, recovery: 20, reach: 90, height: 'mid', knockback: 8, hitstun: 18, dash: 18, fx: 'smoke', sound: 'whoosh' },
       { name: 'Final Settlement', damage: 100, startup: 17, active: 30, recovery: 22, reach: 0, height: 'low', knockback: 12, hitstun: 22, projectile: { speed: 8, life: 60, size: 70 }, fx: 'coins', sound: 'boom' },
     ],
+    combos: [
+      combo('Offshore Shuffle', ['spin', 'Shell-Company Spin', 50], ['kick', 'Hawala Heel', 50], ['jab', 'Final Audit', 80], { fx: 'shadow', sound: 'boom' }),
+      combo('Silent Partner', ['sweep', 'Under-Table Sweep', 50], ['uppercut', 'Kickback Uppercut', 50], ['jumpkick', 'Getaway Kick', 80], { fx: 'coins', sound: 'boom' }),
+    ],
   },
 ];
 
@@ -186,3 +243,8 @@ export const BY_ID: Record<CoinId, Character> = Object.fromEntries(CHARACTERS.ma
 export const COIN_REWARD = { win: 100, loss: -25, cryptolord: 250, advocate: 100 };
 export const ATTEMPTS_PER_OPPONENT = 3;
 export const ROUND_SECONDS = 60;
+
+/** Moves 0 to 3 are the signature strikes; 4 to 6 and 7 to 9 are the parts of combo 1 and combo 2. */
+export function moveOf(c: Character, idx: number): Strike {
+  return idx < 4 ? c.strikes[idx] : c.combos[Math.floor((idx - 4) / 3)].parts[(idx - 4) % 3];
+}

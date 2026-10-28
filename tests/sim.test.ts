@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHARACTERS, CoinId } from '../src/data/characters';
+import { CHARACTERS, CoinId, COMBO_TOTAL } from '../src/data/characters';
 import { Bot } from '../src/game/ai';
 import { BTN, checksum, cloneSim, createSim, MAX_HP, step, St } from '../src/game/sim';
 import { newCampaign, previewReward, recordFight } from '../src/campaign';
@@ -12,6 +12,33 @@ function seeded(seed: number) {
 describe('characters', () => {
   it('every Lord has the same total signature damage', () => {
     for (const c of CHARACTERS) expect(c.strikes.reduce((t, k) => t + k.damage, 0)).toBe(400);
+  });
+});
+
+describe('combos', () => {
+  it('every combo deals the same total damage', () => {
+    for (const c of CHARACTERS) for (const k of c.combos) expect(k.parts.reduce((t, p) => t + p.damage, 0)).toBe(COMBO_TOTAL);
+  });
+
+  const perform = (seq: number[][], who: CoinId, vs: CoinId) => {
+    const s = createSim(who, vs);
+    s.f[0].x = 600; s.f[1].x = 690;
+    for (const [b, n] of seq) for (let i = 0; i < n; i++) step(s, [b, 0]);
+    for (let i = 0; i < 120; i++) step(s, [0, 0]);
+    return s;
+  };
+  for (const c of CHARACTERS) {
+    it(`${c.name}: both combos land in full from the shared inputs`, () => {
+      const one = perform([[BTN.D, 2], [0, 1], [BTN.R, 2], [BTN.R | BTN.S1, 1]], c.id, 'ANN');
+      expect(MAX_HP - one.f[1].hp).toBe(COMBO_TOTAL);
+      const two = perform([[BTN.L, 2], [0, 1], [BTN.R, 2], [BTN.R | BTN.S2, 1]], c.id, 'ANN');
+      expect(MAX_HP - two.f[1].hp).toBe(COMBO_TOTAL);
+    });
+  }
+
+  it('a plain Strike 1 is not mistaken for a combo', () => {
+    const s = perform([[BTN.S1, 1]], 'BBL', 'ANN');
+    expect(MAX_HP - s.f[1].hp).toBe(60);
   });
 });
 

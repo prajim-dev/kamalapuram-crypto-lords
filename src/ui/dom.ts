@@ -54,3 +54,28 @@ export function modal(root: HTMLElement, title: string, body: Node, onClose?: ()
   setTimeout(() => (wrap.querySelector<HTMLElement>('.card button:not(.close), .card input') ?? wrap.querySelector<HTMLElement>('.close'))?.focus(), 50);
   return close;
 }
+
+type FsDoc = Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void };
+type FsEl = HTMLElement & { webkitRequestFullscreen?: () => void };
+
+export function fullscreenSupported(): boolean {
+  const el = document.documentElement as FsEl;
+  return !!(el.requestFullscreen || el.webkitRequestFullscreen);
+}
+
+/** Toggles full screen for the page (the stage stays 16:9 and centred); on phones it also tries to lock landscape. */
+export async function toggleFullscreen(el: HTMLElement) {
+  const d = document as FsDoc;
+  try {
+    if (d.fullscreenElement || d.webkitFullscreenElement) {
+      await (d.exitFullscreen?.() ?? d.webkitExitFullscreen?.());
+      return;
+    }
+    const t = el as FsEl;
+    await (t.requestFullscreen?.({ navigationUI: 'hide' }) ?? t.webkitRequestFullscreen?.());
+    const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+    if (matchMedia('(pointer: coarse)').matches) await o?.lock?.('landscape').catch(() => {});
+  } catch {
+    announce('Full screen is not available in this browser.');
+  }
+}

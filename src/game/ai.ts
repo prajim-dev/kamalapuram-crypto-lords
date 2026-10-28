@@ -1,15 +1,15 @@
 // Computer opponent: a small state machine with a reaction delay.
 // Difficulty changes how fast and how well it decides, never its health or damage.
 
-import { BY_ID } from '../data/characters';
+import { BY_ID, moveOf } from '../data/characters';
 import { BTN, critCueOpen, SimState, St } from './sim';
 
 export type Difficulty = 'easy' | 'medium' | 'hard';
 
 const PROFILE = {
-  easy: { react: 24, defend: 0.15, chain: 0.15, aggression: 0.35, crit: 0.1, smart: 0.2 },
-  medium: { react: 13, defend: 0.42, chain: 0.45, aggression: 0.55, crit: 0.4, smart: 0.55 },
-  hard: { react: 7, defend: 0.68, chain: 0.8, aggression: 0.7, crit: 0.8, smart: 0.85 },
+  easy: { combo: 0.12, react: 24, defend: 0.15, chain: 0.15, aggression: 0.35, crit: 0.1, smart: 0.2 },
+  medium: { combo: 0.25, react: 13, defend: 0.42, chain: 0.45, aggression: 0.55, crit: 0.4, smart: 0.55 },
+  hard: { combo: 0.4, react: 7, defend: 0.68, chain: 0.8, aggression: 0.7, crit: 0.8, smart: 0.85 },
 };
 
 const STRIKES = [BTN.S1, BTN.S2, BTN.S3, BTN.S4];
@@ -19,6 +19,7 @@ export class Bot {
   private wait = 0;
   private plan: 'approach' | 'retreat' | 'guard' | 'crouch' | 'idle' | 'jumpin' = 'idle';
   private pending = -1;
+  private seq: number[] = []; // queued button frames for a combo
   private p: (typeof PROFILE)['easy'];
 
   constructor(private me: 0 | 1, difficulty: Difficulty) {
@@ -32,6 +33,9 @@ export class Bot {
     const away = o.x > f.x ? BTN.L : BTN.R;
     const dist = Math.abs(o.x - f.x);
     const c = BY_ID[f.id];
+
+    // Finish typing a combo, using the same buttons a player would.
+    if (this.seq.length) return f.st <= St.Guard || f.st === St.Attack ? this.seq.shift()! : (this.seq = [], 0);
 
     // Chaining: once a strike lands, follow up during its recovery (and time it to the cue).
     if (f.st === St.Attack && f.confirmed && f.chain < 2) {
@@ -55,7 +59,7 @@ export class Bot {
 
     // React to an incoming strike.
     if (o.st === St.Attack && dist < 260 && Math.random() < this.p.defend) {
-      const k = BY_ID[o.id].strikes[o.strike];
+      const k = moveOf(BY_ID[o.id], o.strike);
       if (k.height === 'high' && Math.random() < this.p.smart) this.plan = 'crouch';
       else if (k.height === 'low' && Math.random() < this.p.smart * 0.6) { this.plan = 'jumpin'; this.hold = 1; return BTN.U | away; }
       else this.plan = 'guard';
@@ -65,6 +69,12 @@ export class Bot {
 
     // Attack when in range.
     const best = c.strikes.reduce((m, k) => Math.max(m, k.projectile ? 600 : k.reach + 42 + (k.dash ?? 0) * (k.startup + k.active)), 0);
+    if (dist < 190 && f.st <= St.Walk && Math.random() < this.p.combo * this.p.aggression * 2) {
+      const which = Math.random() < 0.5;
+      const lead = which ? BTN.D : away;
+      this.seq = [lead, lead, 0, toward, toward, toward | (which ? BTN.S1 : BTN.S2)];
+      return this.seq.shift()!;
+    }
     if (dist < best && Math.random() < this.p.aggression) {
       const idx = this.pickStrike(s, dist, -1);
       if (idx >= 0) { this.hold = 0; this.plan = 'idle'; return STRIKES[idx]; }

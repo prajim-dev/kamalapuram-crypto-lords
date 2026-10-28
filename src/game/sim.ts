@@ -1,7 +1,7 @@
 // Deterministic fight simulation. Pure data in, pure data out, fixed 60 steps per second.
 // Online play re-runs it for rollback, so it must not read clocks, Math.random or the DOM.
 
-import { BY_ID, CoinId, ROUND_SECONDS, Strike } from '../data/characters';
+import { BY_ID, CoinId, moveOf, ROUND_SECONDS, Strike } from '../data/characters';
 
 export const BTN = { L: 1, R: 2, U: 4, D: 8, S1: 16, S2: 32, S3: 64, S4: 128, G: 256 } as const;
 const STRIKE_BTNS = [BTN.S1, BTN.S2, BTN.S3, BTN.S4];
@@ -14,6 +14,10 @@ const HEAL_DELAY = 180; // 3 seconds without taking damage
 const HEAL_EVERY = 2; // +0.1 HP every 2 frames = 3 HP a second
 const COMBO_WINDOW = 14;
 const BUFFER = 6;
+const COMBO_GAP = 3; // frames between combo parts
+const MOTION_WINDOW = 18; // frames allowed between the two direction presses of a combo
+// Facing-relative direction codes recorded for combo inputs.
+const D_BACK = 1, D_FWD = 2, D_DOWN = 3;
 
 export const enum St { Idle, Walk, Jump, Crouch, Guard, Attack, Hitstun, Blockstun, KO, Win }
 
@@ -30,6 +34,7 @@ export interface Fighter {
   prev: number;
   buf: number; bufAt: number;
   comboHits: number; comboAt: number;
+  d1: number; d1At: number; d2: number; d2At: number; // last two direction presses, for combos
 }
 
 export interface Projectile {
@@ -64,6 +69,7 @@ function fighter(id: CoinId, x: number, facing: 1 | -1): Fighter {
     id, x, y: 0, vx: 0, vy: 0, facing, hp: MAX_HP, st: St.Idle, t: 0,
     strike: -1, hitsLanded: 0, confirmed: false, chain: 0, crit: false,
     lastHurt: -HEAL_DELAY, stun: 0, prev: 0, buf: 0, bufAt: -99, comboHits: 0, comboAt: -99,
+    d1: 0, d1At: -99, d2: 0, d2At: -99,
   };
 }
 
@@ -84,7 +90,9 @@ export function cloneSim(s: SimState): SimState {
   };
 }
 
-const strikeOf = (f: Fighter): Strike => BY_ID[f.id].strikes[f.strike];
+const strikeOf = (f: Fighter): Strike => moveOf(BY_ID[f.id], f.strike);
+/** True while a fighter is playing a combo, and the move index of its last part. */
+const comboLast = (idx: number) => (idx >= 7 ? 9 : 6);
 const grounded = (f: Fighter) => f.y <= 0;
 const actionable = (f: Fighter) => f.st <= St.Guard;
 
@@ -102,6 +110,7 @@ function startStrike(s: SimState, f: Fighter, idx: number, chained: boolean) {
   f.chain = chained ? f.chain + 1 : 0;
   f.crit = chained && f.chain >= 2 && critCueOpen(s, i);
   f.st = St.Attack; f.t = 0; f.strike = idx; f.hitsLanded = 0; f.confirmed = false; f.buf = 0;
+  if (strikeOf(f).kind === 'jumpkick' && grounded(f)) { f.vy = 12; s.events.push({ k: 'jump', f: i }); }
   s.events.push({ k: 'strike', f: i, s: idx });
 }
 
@@ -113,7 +122,15 @@ export function step(s: SimState, inputs: [number, number]) {
   for (let i = 0; i < 2; i++) {
     const f = s.f[i];
     const pressed = inputs[i] & ~f.prev;
+    const fwd = f.facing === 1 ? BTN.R : BTN.L;
+    const back = f.facing === 1 ? BTN.L : BTN.R;
+    const dir = pressed & BTN.D ? D_DOWN : pressed & fwd ? D_FWD : pressed & back ? D_BACK : 0;
+    if (dir) { f.d2 = f.d1; f.d2At = f.d1At; f.d1 = dir; f.d1At = s.frame; }
     for (let b = 0; b < 4; b++) if (pressed & STRIKE_BTNS[b]) { f.buf = b + 1; f.bufAt = s.frame; }
+    // Combos: Down, Forward + Strike 1 and Back, Forward + Strike 2. Same buttons for every Lord.
+    const motion = f.d1 === D_FWD && s.frame - f.d1At <= 10 && f.d1At - f.d2At <= MOTION_WINDOW;
+    if (motion && f.d2 === D_DOWN && pressed & BTN.S1) f.buf = 5;
+    else if (motion && f.d2 === D_BACK && pressed & BTN.S2) f.buf = 8;
     f.prev = inputs[i];
   }
 
@@ -148,7 +165,10 @@ function control(s: SimState, i: number, input: number) {
     const k = strikeOf(f);
     const total = k.startup + k.active + k.recovery;
     const intoRecovery = f.t - (k.startup + k.active);
-    if (buffered >= 0 && buffered !== f.strike && f.confirmed && intoRecovery >= 0 && intoRecovery < COMBO_WINDOW && f.chain < 3) {
+    if (f.strike >= 4) {
+      // Combo parts flow into each other a few frames after each hit window closes.
+      if (f.strike < comboLast(f.strike) && intoRecovery >= COMBO_GAP) { startStrike(s, f, f.strike + 1, false); return; }
+    } else if (buffered >= 0 && buffered < 4 && buffered !== f.strike && f.confirmed && intoRecovery >= 0 && intoRecovery < COMBO_WINDOW && f.chain < 3) {
       startStrike(s, f, buffered, true);
       return;
     }
@@ -293,7 +313,7 @@ function projectiles(s: SimState) {
     p.life--;
     if (p.cool > 0) { p.cool--; continue; }
     const o = s.f[1 - p.owner];
-    const k = BY_ID[s.f[p.owner].id].strikes[p.strike];
+    const k = moveOf(BY_ID[s.f[p.owner].id], p.strike);
     if (Math.abs(o.x - p.x) < p.size / 2 + BODY && Math.abs(o.y + 90 - p.y) < 110 && canHit(k, s.f[p.owner], o)) {
       applyHit(s, p.owner, k, p.strike, Math.round(k.damage / (k.hits ?? 1)), p.crit, p.x);
       s.f[p.owner].confirmed = true;

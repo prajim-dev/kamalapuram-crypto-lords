@@ -1,7 +1,7 @@
 // Canvas renderer: code-drawn illustrated fighters on a rigged skeleton, layered arenas and effects.
 // Nothing here affects the fight; it only reads the simulation state.
 
-import { BY_ID, Character, CoinId, Fx } from '../data/characters';
+import { BY_ID, Character, CoinId, Fx, moveOf, MoveKind } from '../data/characters';
 import { critCueOpen, Fighter, MAX_HP, SimState, St, STAGE_W } from './sim';
 
 export const W = 1280;
@@ -70,10 +70,53 @@ const ease = (t: number) => t * t * (3 - 2 * t);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
 function attackPhase(f: Fighter): { k: number; p: number; phase: 0 | 1 | 2 } {
-  const k = BY_ID[f.id].strikes[f.strike];
+  const k = moveOf(BY_ID[f.id], f.strike);
   if (f.t < k.startup) return { k: f.strike, p: f.t / k.startup, phase: 0 };
   if (f.t < k.startup + k.active) return { k: f.strike, p: (f.t - k.startup) / k.active, phase: 1 };
   return { k: f.strike, p: Math.min(1, (f.t - k.startup - k.active) / k.recovery), phase: 2 };
+}
+
+/** Body motion for combo parts: punches, kicks, sweeps, uppercuts, jump kicks and spins. */
+function comboPose(p: Pose, kind: MoveKind, phase: 0 | 1 | 2, e: number, out: number, t: number) {
+  const wind = phase === 0 ? e : 0;
+  switch (kind) {
+    case 'jab':
+      p.arms[1] = [mix(0.6, 1.58, out) - wind * 0.3, mix(-1.6, 0, out)];
+      p.arms[0] = [0.9, -1.7];
+      p.lean = 0.2 * out;
+      p.legs = [[-0.35, 0.15], [0.4, 0.15]];
+      break;
+    case 'kick':
+      p.legs = [[-0.25 - 0.2 * out, 0.1], [mix(0.2, 1.55, out) + wind * 0.4, mix(1.4, 0, out) * (phase === 0 ? e : 1)]];
+      p.lean = -0.3 * out;
+      p.arms = [[mix(0.5, -0.4, out), -0.6], [mix(0.7, 1.1, out), -1.2]];
+      break;
+    case 'sweep':
+      p.hipY = mix(108, 52, phase === 0 ? e : out);
+      p.legs = [[-0.4, 2.2 * (phase === 0 ? e : out)], [mix(0.2, 1.6, out), 0]];
+      p.arms = [[mix(0.5, -0.6, out), -0.2], [mix(0.7, 0.4, out), -0.3]];
+      p.lean = 0.25 * out;
+      p.rot = phase === 1 ? -0.1 : 0;
+      break;
+    case 'uppercut':
+      p.hipY = phase === 0 ? 108 - e * 25 : 108;
+      p.arms[1] = [phase === 0 ? mix(0.7, 0.2, e) : mix(0.2, 3.0, phase === 1 ? ease(t) : 1 - e * 0.5), -0.3];
+      p.arms[0] = [0.9, -1.6];
+      p.lean = phase === 1 ? -0.15 : 0.1;
+      p.yOff = phase === 1 ? 12 : 0;
+      break;
+    case 'jumpkick':
+      p.legs = [[-0.5, 1.7], [mix(0.6, 1.35, out), mix(1.6, 0.05, out)]];
+      p.arms = [[mix(1.6, 2.6, out), -0.4], [mix(2.2, 0.6, out), -0.5]];
+      p.lean = -0.35 * out;
+      p.hipY = 100;
+      break;
+    case 'spin':
+      p.rot = phase === 1 ? t * TAU * 2 : 0;
+      p.arms = [[mix(0.5, 1.57, out), 0], [mix(0.7, 1.57, out), 0]];
+      p.legs = [[-0.3, 0.2], [0.3, 0.2]];
+      break;
+  }
 }
 
 function pose(f: Fighter, time: number): Pose {
@@ -133,10 +176,11 @@ function pose(f: Fighter, time: number): Pose {
     }
     case St.Attack: {
       const { k, p: t, phase } = attackPhase(f);
-      const strike = c.strikes[k];
+      const strike = moveOf(c, k);
       const e = ease(t);
       const out = phase === 0 ? 0 : phase === 1 ? 1 : 1 - e;
-      if (k === 0) { // quick jab
+      if (strike.kind) comboPose(p, strike.kind, phase, e, out, t);
+      else if (k === 0) { // quick jab
         p.arms[1] = [mix(0.6, 1.58, phase === 0 ? e * 0.3 : out), mix(-1.6, 0, out)];
         p.lean = 0.15 * out;
       } else if (k === 1) { // heavy swing with the prop
@@ -560,10 +604,12 @@ function arenaLayer(id: CoinId, layer: 'far' | 'mid'): HTMLCanvasElement {
       case 'vault': // underground exchange
         for (let i = 0; i < 4; i++) {
           const cx = 220 + i * 440;
+          x.globalAlpha = 0.55;
           x.fillStyle = '#2a2328'; x.beginPath(); x.arc(cx, GROUND - 240, 130, 0, TAU); x.fill();
-          x.strokeStyle = acc; x.lineWidth = 6; x.stroke();
+          x.strokeStyle = acc; x.lineWidth = 5; x.stroke();
           for (let s = 0; s < 8; s++) { const an = (s / 8) * TAU; x.beginPath(); x.moveTo(cx + Math.cos(an) * 40, GROUND - 240 + Math.sin(an) * 40); x.lineTo(cx + Math.cos(an) * 110, GROUND - 240 + Math.sin(an) * 110); x.stroke(); }
         }
+        x.globalAlpha = 1;
         x.fillStyle = 'rgba(122,31,43,.35)'; x.fillRect(0, GROUND - 470, cv.width, 12);
         break;
     }
@@ -573,6 +619,11 @@ function arenaLayer(id: CoinId, layer: 'far' | 'mid'): HTMLCanvasElement {
 }
 
 function k2(r: () => number) { return r() > 0.4; }
+
+function hexA(hex: string, a: number) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+}
 
 function drawArenaLive(ctx: CanvasRenderingContext2D, id: CoinId, camX: number, time: number, reduced: boolean) {
   const a = BY_ID[id].arena;
@@ -645,7 +696,7 @@ function drawArenaLive(ctx: CanvasRenderingContext2D, id: CoinId, camX: number, 
 
 interface Particle {
   x: number; y: number; vx: number; vy: number; life: number; max: number;
-  kind: Fx | 'text' | 'coin'; color: string; size: number; rot: number; vr: number; text?: string; coin?: CoinId;
+  kind: Fx | 'text' | 'coin' | 'star'; color: string; size: number; rot: number; vr: number; text?: string; coin?: CoinId;
 }
 
 export class Fx2 {
@@ -662,6 +713,10 @@ export class Fx2 {
         text: kind === 'bubble' ? ['VOTE!', 'TRUST ME', 'PROMISE!', 'JAI HO!'][Math.floor(Math.random() * 4)] : undefined,
       });
     }
+  }
+
+  star(x: number, y: number, color: string, size: number) {
+    this.list.push({ x, y, vx: 0, vy: 0, life: 0, max: 12, kind: 'star', color, size, rot: Math.random() * TAU, vr: 0 });
   }
 
   text(x: number, y: number, text: string, color: string, size = 34) {
@@ -712,8 +767,15 @@ export class Fx2 {
         case 'dust':
           ctx.fillStyle = 'rgba(200,180,150,.7)'; ctx.beginPath(); ctx.arc(0, 0, p.size * (1 + t), 0, TAU); ctx.fill(); break;
         case 'spark':
-          ctx.rotate(p.rot); ctx.strokeStyle = p.color; ctx.lineWidth = 3;
-          ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(p.size * 3, 0); ctx.stroke(); break;
+          ctx.rotate(p.rot); ctx.strokeStyle = p.color; ctx.lineWidth = 3 * (1 - t) + 1;
+          ctx.beginPath(); ctx.moveTo(p.size, 0); ctx.lineTo(p.size * (3 + t * 3), 0); ctx.stroke(); break;
+        case 'star': {
+          const r1 = p.size * (1 + t * 2.5), r2 = r1 * 0.35;
+          ctx.rotate(p.rot); ctx.fillStyle = p.color; ctx.strokeStyle = '#120d0a'; ctx.lineWidth = 3;
+          ctx.beginPath();
+          for (let i = 0; i < 16; i++) { const rr = i % 2 ? r2 : r1 * (0.7 + (i % 4) * 0.15); ctx.lineTo(Math.cos((i / 16) * TAU) * rr, Math.sin((i / 16) * TAU) * rr); }
+          ctx.closePath(); ctx.fill(); ctx.stroke(); break;
+        }
         case 'coins':
           ctx.fillStyle = '#e8b730'; ctx.strokeStyle = '#6b4208'; ctx.lineWidth = 2;
           ctx.beginPath(); ctx.ellipse(0, 0, p.size * Math.abs(Math.cos(p.rot)) + 1, p.size, 0, 0, TAU); ctx.fill(); ctx.stroke(); break;
@@ -754,6 +816,16 @@ export class Renderer {
   highContrast = false;
   fx = new Fx2();
   time = 0;
+  private trail: { x: number; y: number }[][] = [[], []];
+  private cut: { id: CoinId; text: string; sub: string; t: number } | null = null;
+  private cutArt = new Map<CoinId, HTMLCanvasElement>();
+  private flash = 0;
+
+  /** A full-width cinematic banner for CRITICAL hits and knockouts. */
+  cutIn(id: CoinId, text: string, sub: string) {
+    this.cut = { id, text, sub, t: 0 };
+    this.flash = this.reduced ? 0 : 6;
+  }
 
   constructor(public canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d', { alpha: false })!;
@@ -815,8 +887,24 @@ export class Renderer {
     // the fighter who is not attacking is drawn first
     const order = s.f[0].st === St.Attack ? [1, 0] : [0, 1];
     for (const i of order) {
-      ctx.save(); ctx.translate(s.f[i].x, 0);
-      drawFighter(ctx, s.f[i], this.time, hud.showCue[i] && critCueOpen(s, i));
+      const f = s.f[i];
+      const tr = this.trail[i];
+      tr.unshift({ x: f.x, y: f.y });
+      if (tr.length > 7) tr.pop();
+      const fast = f.st === St.Attack && Math.abs(f.vx) > 5;
+      if (fast && !this.reduced) {
+        // Afterimages in the fighter's signature colour during dashes.
+        for (let k = 6; k >= 2; k -= 2) {
+          const g = tr[k];
+          if (!g) continue;
+          ctx.save(); ctx.globalAlpha = 0.18 * (1 - k / 8); ctx.translate(g.x, 0);
+          ctx.filter = 'brightness(1.8) saturate(2)';
+          drawFighter(ctx, { ...f, y: g.y }, this.time, false);
+          ctx.restore();
+        }
+      }
+      ctx.save(); ctx.translate(f.x, 0);
+      drawFighter(ctx, f, this.time, hud.showCue[i] && critCueOpen(s, i));
       ctx.restore();
     }
     for (const p of s.proj) this.drawProjectile(ctx, s, p.owner, p.x, p.y, p.vx);
@@ -824,7 +912,89 @@ export class Renderer {
     this.fx.draw(ctx);
     ctx.restore();
 
+    this.drawLight(arena);
     this.drawHud(s, hud);
+    this.drawCut();
+  }
+
+  /** Arena-coloured light from above plus a soft vignette, for depth. */
+  private drawLight(arena: CoinId) {
+    const ctx = this.ctx;
+    const acc = BY_ID[arena].arena.accent;
+    const g = ctx.createRadialGradient(W / 2, -200, 100, W / 2, 200, 900);
+    g.addColorStop(0, hexA(acc, 0.16)); g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    const v = ctx.createRadialGradient(W / 2, H / 2, H * 0.45, W / 2, H / 2, H * 1.05);
+    v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.55)');
+    ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+    if (this.flash > 0) { ctx.fillStyle = `rgba(255,250,230,${this.flash * 0.05})`; ctx.fillRect(0, 0, W, H); this.flash--; }
+  }
+
+  private drawCut() {
+    const c = this.cut;
+    if (!c) return;
+    const ctx = this.ctx;
+    const t = ++c.t;
+    const dur = 70;
+    if (t > dur) { this.cut = null; return; }
+    const inT = Math.min(1, t / 8);
+    const outT = t > dur - 10 ? (t - (dur - 10)) / 10 : 0;
+    const ch = BY_ID[c.id];
+    ctx.save();
+    ctx.globalAlpha = 1 - outT;
+    // diagonal stripe
+    ctx.translate(W / 2, H / 2 - 40);
+    ctx.rotate(-0.08);
+    const sw = W * 1.3 * ease(inT);
+    const grad = ctx.createLinearGradient(-sw / 2, 0, sw / 2, 0);
+    grad.addColorStop(0, hexA(ch.palette[0], 0.95)); grad.addColorStop(0.5, hexA(ch.palette[1], 0.95)); grad.addColorStop(1, hexA(ch.palette[0], 0.95));
+    ctx.fillStyle = grad;
+    ctx.fillRect(-sw / 2, -70, sw, 140);
+    ctx.fillStyle = 'rgba(0,0,0,.35)';
+    for (let i = -12; i < 12; i++) ctx.fillRect(i * 60 + ((t * 9) % 60), -70, 18, 140);
+    ctx.strokeStyle = '#120d0a'; ctx.lineWidth = 6; ctx.strokeRect(-sw / 2, -70, sw, 140);
+    // portrait sliding in from the left
+    let art = this.cutArt.get(c.id);
+    if (!art) {
+      art = document.createElement('canvas'); art.width = 240; art.height = 320;
+      drawPortrait(art, c.id, 10, true);
+      this.cutArt.set(c.id, art);
+    }
+    const px = -W / 2 + 40 + (1 - ease(inT)) * -300 + t * 0.6;
+    ctx.save(); ctx.beginPath(); ctx.rect(-sw / 2, -70, sw, 140); ctx.clip();
+    ctx.drawImage(art, 0, 20, 240, 200, px, -110, 240, 200);
+    ctx.restore();
+    ctx.textAlign = 'center';
+    ctx.font = '900 76px system-ui';
+    ctx.lineWidth = 10; ctx.strokeStyle = '#120d0a';
+    const tx = 90 + (1 - ease(inT)) * 400 - t * 0.5;
+    ctx.strokeText(c.text, tx, 10); ctx.fillStyle = '#fff36b'; ctx.fillText(c.text, tx, 10);
+    ctx.font = '800 26px system-ui'; ctx.lineWidth = 6;
+    ctx.strokeText(c.sub, tx, 50); ctx.fillStyle = '#fff'; ctx.fillText(c.sub, tx, 50);
+    ctx.restore();
+  }
+
+  /** Animated scene behind the menus: a drifting skyline and the six coins orbiting. */
+  drawMenu(arena: CoinId) {
+    this.time++;
+    const ctx = this.ctx;
+    const scale = this.canvas.width / W;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    const far = arenaLayer(arena, 'far');
+    const drift = this.reduced ? 0 : this.time * 0.25;
+    ctx.drawImage(far, -(drift % (far.width - W)), 0);
+    ctx.fillStyle = 'rgba(10,8,40,.55)'; ctx.fillRect(0, 0, W, H);
+    const ids: CoinId[] = ['BBL', 'OMN', 'ANN', 'NNT', 'GUL', 'DDN'];
+    ids.forEach((id, i) => {
+      const a = (i / 6) * TAU + this.time * (this.reduced ? 0 : 0.004);
+      ctx.save();
+      ctx.translate(W / 2 + Math.cos(a) * 520, H / 2 + Math.sin(a) * 250);
+      ctx.globalAlpha = 0.5 + 0.3 * Math.sin(a);
+      drawCoin(ctx, id, 34, this.reduced ? 1 : Math.cos(this.time * 0.03 + i));
+      ctx.restore();
+    });
+    this.fx.update();
+    this.fx.draw(ctx);
   }
 
   private drawProjectile(ctx: CanvasRenderingContext2D, s: SimState, owner: number, x: number, y: number, vx: number) {
@@ -919,11 +1089,13 @@ export function drawPortrait(canvas: HTMLCanvasElement, id: CoinId, time: number
   const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
   g.addColorStop(0, c.arena.sky[1]); g.addColorStop(1, c.arena.sky[0]);
   ctx.fillStyle = g; ctx.fillRect(0, 0, canvas.width, canvas.height);
-  const s = canvas.height / 300;
+  // The win pose raises the arms, so it needs a little more headroom.
+  const s = canvas.height / (win ? 360 : 300);
   ctx.setTransform(s, 0, 0, s, canvas.width / 2, canvas.height - 12 * s);
   const f: Fighter = {
     id, x: 0, y: 0, vx: 0, vy: 0, facing: 1, hp: MAX_HP, st: win ? St.Win : St.Idle, t: time, strike: -1, hitsLanded: 0,
     confirmed: false, chain: 0, crit: false, lastHurt: 0, stun: 0, prev: 0, buf: 0, bufAt: 0, comboHits: 0, comboAt: 0,
+    d1: 0, d1At: 0, d2: 0, d2At: 0,
   };
   ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(0, 2, 60, 10, 0, 0, TAU); ctx.fill();
   drawFighter(ctx, f, time, false);

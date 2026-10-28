@@ -35,7 +35,7 @@ button, input, select { font: inherit; }
     radial-gradient(circle at 20% 15%, rgba(242,140,40,.25), transparent 40%),
     radial-gradient(circle at 85% 80%, rgba(46,211,198,.18), transparent 45%),
     repeating-conic-gradient(from 0deg at 50% 50%, rgba(232,183,48,.05) 0 10deg, transparent 10deg 20deg),
-    linear-gradient(160deg, #1b1050, #0b0b26 60%, #200b1f);
+    linear-gradient(160deg, rgba(27,16,80,.55), rgba(11,11,38,.35) 60%, rgba(32,11,31,.55));
 }
 
 h1, h2, h3 { margin: 0 0 .4em; line-height: 1.1; }
@@ -89,7 +89,6 @@ h1, h2, h3 { margin: 0 0 .4em; line-height: 1.1; }
 .dots i.on { background: var(--saffron); }
 
 .grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: .8em; width: 100%; }
-@container (max-width: 700px) { .grid { grid-template-columns: repeat(3, 1fr); } }
 .fighter {
   appearance: none; cursor: pointer; padding: 0; border-radius: 14px; overflow: hidden; text-align: left; color: var(--text);
   background: #0e0d24; border: 3px solid rgba(255,255,255,.12); display: flex; flex-direction: column;
@@ -105,7 +104,7 @@ h1, h2, h3 { margin: 0 0 .4em; line-height: 1.1; }
 .fighter .badge { position: absolute; margin: .4em; padding: .15em .5em; border-radius: 999px; background: var(--crimson); font-size: .7em; font-weight: 800; }
 
 .modal { position: absolute; inset: 0; background: rgba(5,5,20,.72); display: grid; place-items: center; z-index: 20; padding: 3%; }
-.modal .card { max-width: 46em; width: 100%; max-height: 94%; overflow: auto; }
+.modal .card { max-width: 58em; width: 100%; max-height: 94%; overflow: auto; }
 .close { position: absolute; top: .6em; right: .8em; z-index: 2; }
 
 .detail { display: grid; grid-template-columns: 34% 1fr; gap: 1.2em; align-items: start; }
@@ -133,6 +132,14 @@ label.check { display: flex; gap: .6em; align-items: center; cursor: pointer; }
 
 .keys { display: grid; grid-template-columns: auto 1fr 1fr; gap: .3em 1em; align-items: center; }
 .keys .k { background: #000; border: 1px solid #666; border-radius: 6px; padding: .2em .6em; min-width: 3em; text-align: center; cursor: pointer; color: var(--text); }
+.keys.two { grid-template-columns: auto 1fr; }
+.keys kbd { background: #000; border: 1px solid #555; border-radius: 6px; padding: .15em .5em; font-family: inherit; font-size: .9em; justify-self: start; }
+.tabs { display: flex; gap: .4em; border-bottom: 2px solid rgba(255,255,255,.12); }
+.tab { appearance: none; border: 0; background: none; color: var(--muted); font-weight: 800; padding: .5em .9em; border-radius: 10px 10px 0 0; cursor: pointer; min-height: 40px; }
+.tab.on { color: #2a1100; background: var(--saffron); }
+.split { display: grid; grid-template-columns: 1.1fr 1fr; gap: 1.2em; align-items: start; }
+.tips { margin: 0; padding-left: 1.1em; display: grid; gap: .35em; font-size: .92em; }
+@container (max-width: 760px) { .split { grid-template-columns: 1fr 1fr; gap: .7em; } .tips { font-size: .85em; } }
 .keys .k.listening { border-color: var(--focus); color: var(--focus); }
 
 .lobby { display: grid; grid-template-columns: 1fr 1fr; gap: 1em; width: 100%; }
@@ -141,13 +148,15 @@ label.check { display: flex; gap: .6em; align-items: center; cursor: pointer; }
 .link { display: flex; gap: .5em; width: 100%; }
 .link input { flex: 1; }
 
-#touch { position: absolute; inset: auto 0 0 0; height: 40%; display: none; z-index: 4; pointer-events: none; }
+#touch { position: absolute; inset: 0; display: none; z-index: 4; pointer-events: none; --b: min(10cqw, 64px); }
 #touch.on { display: block; }
 #touch button {
   position: absolute; pointer-events: auto; border-radius: 50%; border: 2px solid rgba(255,255,255,.5);
-  background: rgba(20,20,50,.45); color: #fff; font-weight: 800; width: 13cqw; height: 13cqw; max-width: 90px; max-height: 90px; touch-action: none;
+  background: rgba(20,20,50,.4); color: #fff; font-weight: 800; font-size: 1.1em; width: calc(var(--b) * .94); height: calc(var(--b) * .94); touch-action: none;
+  -webkit-tap-highlight-color: transparent;
 }
-#pause { position: absolute; top: 2%; left: 50%; transform: translateX(-50%) translateY(330%); z-index: 6; display: none; }
+#touch button:active { background: rgba(242,140,40,.55); }
+#pause { position: absolute; top: 19%; left: 50%; transform: translateX(-50%); z-index: 6; display: none; }
 #pause.on { display: block; }
 
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -168,9 +177,29 @@ body.contrast .note, body.contrast .tag { color: #fff; }
   .logo { font-size: 2.2em; }
   .detail { grid-template-columns: 28% 1fr; gap: .7em; }
   .row .card { width: auto !important; flex: 1 1 12em; }
-  .grid { gap: .4em; }
+  .grid { gap: .4em; grid-template-columns: repeat(6, 1fr); }
+  .fighter .meta span { display: none; }
+  .topbar .btn { min-height: 30px; padding: .25em .7em; }
+  #pause { min-height: 30px; padding: .2em .8em; }
+  .btn { min-height: 38px; padding: .5em 1.2em; }
+  h1.logo { margin-top: .4em; }
 }
+@container (max-width: 480px) { .grid { grid-template-columns: repeat(3, 1fr); } }
 @media (pointer: coarse) {
   .btn { min-height: 44px; }
   body { overscroll-behavior: none; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
 }
+@container (max-width: 760px) {
+  .detail p { margin: .25em 0; }
+  .strikes { margin: .3em 0; gap: .2em; }
+  .strikes li { padding: .2em .6em; }
+}
+.combos { display: grid; gap: .35em; }
+.combos h3 { margin: 0; font-size: 1em; color: var(--teal); }
+.combo { display: grid; grid-template-columns: auto 1fr; gap: 0 .6em; align-items: center; background: rgba(255,255,255,.06); padding: .3em .6em; border-radius: 8px; }
+.combo kbd { grid-row: span 2; background: #000; border: 1px solid #555; border-radius: 6px; padding: .15em .5em; font-family: inherit; }
+.combo .note { font-size: .8em; text-transform: capitalize; }
+.tabbar { display: flex; justify-content: space-between; align-items: flex-end; gap: .6em; flex-wrap: wrap; border-bottom: 2px solid rgba(255,255,255,.12); }
+.tabbar .tabs { border-bottom: 0; }
+.tabbar .row { padding-bottom: .3em; }
+@container (max-width: 760px) { .tabbar .row { margin-right: 2.6em; } }

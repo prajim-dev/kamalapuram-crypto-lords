@@ -1,6 +1,6 @@
 // Screens and game flow: intro, character pick, campaign, results, accounts, settings and online lobby.
 
-import { BY_ID, CHARACTERS, CoinId, COIN_REWARD } from './data/characters';
+import { BY_ID, CHARACTERS, CoinId, COIN_REWARD, COMBO_INPUTS } from './data/characters';
 import { Bot, Difficulty } from './game/ai';
 import { audio } from './game/audio';
 import { ACTION_LABELS, Action, DEFAULT_KEYS, Input, keyName } from './game/input';
@@ -9,7 +9,7 @@ import { drawCoin, drawPortrait, Renderer } from './game/render';
 import { BTN } from './game/sim';
 import { Campaign, finished, newCampaign, pendingCampaigns, previewReward, recordFight, savePending, wins } from './campaign';
 import { loadSettings, saveSettings, Settings } from './settings';
-import { announce, h, modal } from './ui/dom';
+import { announce, fullscreenSupported, h, modal, toggleFullscreen } from './ui/dom';
 import * as api from './net/backend';
 import type { OnlineRoom } from './net/online';
 
@@ -22,6 +22,8 @@ const DIFFICULTY: Record<Difficulty, { label: string; blurb: string; crit: numbe
 type Mode = { kind: 'solo'; difficulty: Difficulty } | { kind: 'local' } | { kind: 'online'; room: OnlineRoom };
 
 export class App {
+  /** Arena shown behind the menus; follows the player's last pick. */
+  menuArena: CoinId = 'NNT';
   ui: HTMLElement;
   r: Renderer;
   input: Input;
@@ -71,7 +73,8 @@ export class App {
     return h('nav', { class: 'topbar', 'aria-label': 'Game menu' },
       h('button', { class: 'btn ghost', onclick: () => this.controls() }, 'Controls'),
       h('button', { class: 'btn ghost', onclick: () => this.settings() }, 'Settings'),
-      h('button', { class: 'btn ghost', onclick: () => this.account() }, this.user ? 'My coins' : 'Sign in'));
+      h('button', { class: 'btn ghost', onclick: () => this.account() }, this.user ? 'My coins' : 'Sign in'),
+      fullscreenSupported() ? h('button', { class: 'btn ghost', 'aria-label': 'Full screen', title: 'Full screen', onclick: () => toggleFullscreen(document.documentElement) }, '⛶') : null);
   }
 
   private portrait(id: CoinId, win = false): HTMLCanvasElement {
@@ -93,7 +96,9 @@ export class App {
     let t = 0;
     const tick = () => {
       requestAnimationFrame(tick);
-      if (this.match || ++t % 2 || this.s.reducedMotion) return;
+      if (this.match) return;
+      this.r.drawMenu(this.menuArena);
+      if (++t % 2 || this.s.reducedMotion) return;
       for (const p of this.portraits) if (p.cv.isConnected) drawPortrait(p.cv, p.id, t / 2, p.win);
     };
     requestAnimationFrame(tick);
@@ -177,7 +182,9 @@ export class App {
         h('p', { class: 'note' }, c.traits),
         h('div', { class: 'coinchip' }, this.coinIcon(id, 28), `${c.coinName} (${c.id})`),
         h('ul', { class: 'strikes', 'aria-label': 'Signature strikes' },
-          ...c.strikes.map((k, n) => h('li', {}, h('span', {}, h('kbd', {}, keyName(keys[(['S1', 'S2', 'S3', 'S4'] as Action[])[n]][0])), ' ', k.name), h('span', { class: 'note' }, `${k.damage / 10} damage · ${k.height}`)))),
+          ...c.strikes.map((k, n) => h('li', {}, h('span', {}, h('kbd', {}, matchMedia('(pointer: coarse)').matches ? String(n + 1) : keyName(keys[(['S1', 'S2', 'S3', 'S4'] as Action[])[n]][0])), ' ', k.name), h('span', { class: 'note' }, `${k.damage / 10} damage · ${k.height}`)))),
+        h('ul', { class: 'strikes', 'aria-label': 'Combos' },
+          ...c.combos.map((cb, n) => h('li', {}, h('span', {}, h('kbd', {}, COMBO_INPUTS[n].keys.join(' ')), ' ', cb.name), h('span', { class: 'note' }, cb.parts.map((p) => p.kind).join(' · '))))),
         h('p', { class: 'note' }, `Arena: ${c.arena.name}`),
         actions));
   }
@@ -252,6 +259,7 @@ export class App {
   }
 
   private picked(mode: Mode, slot: 0 | 1, id: CoinId, p1?: CoinId) {
+    this.menuArena = id;
     audio.voice(id, 'win');
     if (mode.kind === 'local') {
       if (slot === 0) return this.select(mode, 1, id);
@@ -262,15 +270,15 @@ export class App {
 
   // ---------- controls overlay before the first fight ----------
 
-  private async controlsGate(): Promise<void> {
+  private async controlsGate(lord?: CoinId): Promise<void> {
     if (!this.s.showControlsBeforeFight) return;
-    await new Promise<void>((res) => this.controls(res, true));
+    await new Promise<void>((res) => this.controls(res, true, lord));
   }
 
   // ---------- solo campaign ----------
 
   private async runCampaign(c: Campaign): Promise<void> {
-    await this.controlsGate();
+    await this.controlsGate(c.coin);
     while (!finished(c)) {
       const opp = c.order[c.index];
       await this.versus(c.coin, opp, `Opponent ${c.index + 1} of 5 · Attempt ${c.attempt} of 3`);
@@ -433,7 +441,7 @@ export class App {
   private fight(setup: MatchSetup) {
     this.screen('');
     this.ui.querySelector('.topbar')?.remove();
-    this.stage.querySelector('#pause')!.classList.add('on');
+    this.stage.querySelector('#pause')!.classList.toggle('on', !this.onlineRoom);
     this.stage.querySelector('#touch')!.classList.toggle('on', matchMedia('(pointer: coarse)').matches);
     this.r.resize();
     this.input.clear();
@@ -457,6 +465,7 @@ export class App {
       h('button', { class: 'btn', onclick: () => this.pauseClose?.() }, 'Resume'),
       h('button', { class: 'btn ghost', onclick: () => this.controls() }, 'Controls'),
       h('button', { class: 'btn ghost', onclick: () => this.settings() }, 'Settings'),
+      fullscreenSupported() ? h('button', { class: 'btn ghost', onclick: () => toggleFullscreen(document.documentElement) }, '⛶ Full screen') : null,
       h('button', { class: 'btn ghost', onclick: () => { this.pauseClose?.(); m.quit(); } }, 'Quit fight')), () => {
       this.pauseClose = null;
       m.setPaused(false);
@@ -464,7 +473,7 @@ export class App {
   }
 
   private async localMatch(p1: CoinId, p2: CoinId) {
-    await this.controlsGate();
+    await this.controlsGate(p1);
     this.input.merge = false;
     const res = await this.fight({
       p1, p2, arena: Math.random() < 0.5 ? p1 : p2, labels: ['P1', 'P2'], status: 'Friendly match · no coins',
@@ -560,9 +569,9 @@ export class App {
     this.input.merge = true;
     const stepper = room.stepper(() => this.input.read(0));
     const res = await this.fight({
-      p1: s.p1, p2: s.p2, arena: s.slot === 0 ? s.p2 : s.p1,
+      p1: s.p1, p2: s.p2, arena: s.p2, // both players must see the same arena
       labels: s.slot === 0 ? ['YOU', 'FRIEND'] : ['FRIEND', 'YOU'],
-      status: room.state.relay ? 'Online · relayed connection' : 'Online · direct connection',
+      status: () => (room.state.relay ? 'Online · relayed connection' : 'Online · direct connection'),
       critWindow: 9, cueFor: [s.slot === 0, s.slot === 1],
       inputs: () => [0, 0], stepper,
     });
@@ -592,24 +601,74 @@ export class App {
 
   // ---------- modals ----------
 
-  controls(onDone?: () => void, gate = false) {
+  controls(onDone?: () => void, gate = false, lord: CoinId = this.menuArena) {
     const k = this.s.keys;
     const acts = Object.keys(ACTION_LABELS) as Action[];
     const dont = h('input', { type: 'checkbox' }) as HTMLInputElement;
+    type Dev = 'keyboard' | 'gamepad' | 'touch';
+    const hasPad = [...(navigator.getGamepads?.() ?? [])].some(Boolean);
+    let dev: Dev = matchMedia('(pointer: coarse)').matches ? 'touch' : hasPad ? 'gamepad' : 'keyboard';
+    const row = (label: string, ...v: string[]) => [h('span', {}, label), ...v.map((x) => h('kbd', {}, x))];
+    const panels: Record<Dev, () => Node> = {
+      keyboard: () => h('div', { class: 'keys', role: 'table', 'aria-label': 'Keyboard controls' },
+        h('b', {}, 'Action'), h('b', {}, 'Player 1'), h('b', {}, 'Player 2'),
+        ...acts.flatMap((a) => [h('span', {}, ACTION_LABELS[a]), h('kbd', {}, k[0][a].map(keyName).join(' / ')), h('kbd', {}, k[1][a].map(keyName).join(' / '))])),
+      gamepad: () => h('div', { class: 'col' },
+        h('div', { class: 'keys two', role: 'table', 'aria-label': 'Gamepad controls' },
+          h('b', {}, 'Action'), h('b', {}, 'Button'),
+          ...row('Move, jump, duck', 'Left stick / D-pad'), ...row('Strike 1', 'X / ▢'), ...row('Strike 2', 'Y / △'),
+          ...row('Strike 3', 'A / ✕'), ...row('Strike 4', 'B / ◯'), ...row('Guard', 'Any shoulder'), ...row('Pause', 'Esc on keyboard')),
+        h('p', { class: 'note' }, hasPad ? 'Gamepad found. The first pad is Player 1, the second is Player 2.' : 'Plug in a gamepad and press any button. The first pad is Player 1, the second is Player 2.')),
+      touch: () => h('div', { class: 'col' },
+        h('div', { class: 'keys two', role: 'table', 'aria-label': 'Touch controls' },
+          h('b', {}, 'Action'), h('b', {}, 'On screen'),
+          ...row('Move', '◀  ▶'), ...row('Jump / duck', '▲  ▼'), ...row('Strikes', '1  2  3  4'), ...row('Guard', 'G'), ...row('Pause', '❚❚ top of screen')),
+        h('p', { class: 'note' }, 'Hold your phone sideways and use Full screen for the biggest arena. You can press two buttons at once, like ▶ and 2.')),
+    };
+    // Combo buttons are the same for every Lord; only the moves they trigger differ.
+    const comboKeys = (d: Dev, n: 0 | 1): string => {
+      const fwd = d === 'keyboard' ? keyName(k[0].R[0]) : d === 'gamepad' ? '→' : '▶';
+      const lead = n === 0 ? (d === 'keyboard' ? keyName(k[0].D[0]) : d === 'gamepad' ? '↓' : '▼') : (d === 'keyboard' ? keyName(k[0].L[0]) : d === 'gamepad' ? '←' : '◀');
+      const hit = d === 'keyboard' ? keyName(k[0][n === 0 ? 'S1' : 'S2'][0]) : d === 'gamepad' ? (n === 0 ? 'X' : 'Y') : String(n + 1);
+      return `${lead}, ${fwd} + ${hit}`;
+    };
+    const lc = BY_ID[lord];
+    const combos = () => h('div', { class: 'combos' },
+      h('h3', {}, `${lc.name.split(' ')[0]}'s combos`),
+      ...lc.combos.map((cb, n) => h('div', { class: 'combo' },
+        h('kbd', {}, comboKeys(dev, n as 0 | 1)),
+        h('b', {}, cb.name),
+        h('span', { class: 'note' }, cb.parts.map((p) => p.kind).join(' · ')))),
+      h('p', { class: 'note' }, `Three moves in a row. Same buttons for every Lord, different moves. If blocked, you are open. ${dev === 'keyboard' ? 'Player 2 uses their own keys the same way. ' : ''}Facing left? Forward and back swap.`));
+    const tabs = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Controls for' });
+    const panel = h('div', { role: 'tabpanel' });
+    const comboBox = h('div', {});
+    const render = () => {
+      tabs.replaceChildren(...(['keyboard', 'gamepad', 'touch'] as Dev[]).map((d) =>
+        h('button', { class: 'tab' + (d === dev ? ' on' : ''), role: 'tab', 'aria-selected': d === dev ? 'true' : 'false', onclick: () => { dev = d; render(); } },
+          d === 'keyboard' ? '⌨ Keyboard' : d === 'gamepad' ? '🎮 Gamepad' : '👆 Touch')));
+      panel.replaceChildren(panels[dev]());
+      comboBox.replaceChildren(combos());
+    };
+    render();
+    // Actions sit beside the tabs so they never scroll out of view on a phone.
     const body = h('div', { class: 'col' },
-      h('div', { class: 'keys', role: 'table', 'aria-label': 'Keyboard controls' },
-        h('b', { role: 'columnheader' }, 'Action'), h('b', { role: 'columnheader' }, 'Player 1'), h('b', { role: 'columnheader' }, 'Player 2'),
-        ...acts.flatMap((a) => [h('span', {}, ACTION_LABELS[a]), h('span', {}, k[0][a].map(keyName).join(' / ')), h('span', {}, k[1][a].map(keyName).join(' / '))])),
-      h('p', { class: 'note' }, 'Gamepads: stick or d-pad to move, X / Y / A / B for strikes 1 to 4, any shoulder button to guard. On phones, on-screen buttons appear. In solo play, either keyboard layout works.'),
-      h('h3', {}, 'How to fight'),
-      h('ul', {},
-        h('li', {}, 'Each Lord has four strikes. Every Lord deals the same total damage; they differ in speed, reach and style.'),
-        h('li', {}, 'Combos: land a strike, then press a different strike while it is finishing. Chain up to four.'),
-        h('li', {}, 'CRITICAL! Your third strike in a chain deals 50% more if you press it the moment NOW! flashes.'),
-        h('li', {}, 'Guard blocks most of the damage. Duck under high strikes, jump over low ones.'),
-        h('li', {}, 'Avoid damage for 3 seconds and you slowly heal. So does your rival.')),
+      h('div', { class: 'tabbar' }, tabs,
+        h('div', { class: 'row' },
+          fullscreenSupported() ? h('button', { class: 'btn ghost small', onclick: () => toggleFullscreen(document.documentElement) }, '⛶ Full screen') : null,
+          h('button', { class: 'btn small', onclick: () => close() }, gate ? "Let's fight" : 'Got it'))),
       gate ? h('label', { class: 'check' }, dont, "Don't show this before every fight") : null,
-      h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => close() }, gate ? "Let's fight" : 'Got it')));
+      h('div', { class: 'split' },
+        panel,
+        h('div', {},
+          comboBox,
+          h('h3', { style: 'margin-top:.6em' }, 'How to fight'),
+          h('ul', { class: 'tips' },
+            h('li', {}, 'Every Lord deals the same total damage, with different speed, reach and style.'),
+            h('li', {}, 'Chain: land a strike, then press a different one as it finishes. Chain up to four.'),
+            h('li', {}, 'CRITICAL! Press your third chained strike when NOW! flashes for 50% more.'),
+            h('li', {}, 'Guard blocks most damage. Duck high strikes, jump low ones.'),
+            h('li', {}, 'Avoid damage for 3 seconds and you slowly heal.')))));
     const close = modal(this.ui, 'Controls', body, () => {
       if (gate && dont.checked) { this.s.showControlsBeforeFight = false; saveSettings(this.s); }
       onDone?.();
@@ -726,9 +785,11 @@ export class App {
 
   private setupTouch() {
     const t = this.stage.querySelector('#touch')!;
+    // A d-pad cross on the left and a diamond of strikes on the right, sized by --b in CSS.
+    const at = (side: 'left' | 'right', x: number, y: number) => `${side}:calc(2% + var(--b) * ${x});bottom:calc(3% + var(--b) * ${y})`;
     const btns: [string, number, string][] = [
-      ['◀', BTN.L, 'left:3%;bottom:22%'], ['▶', BTN.R, 'left:21%;bottom:22%'], ['▲', BTN.U, 'left:12%;bottom:48%'], ['▼', BTN.D, 'left:12%;bottom:2%'],
-      ['1', BTN.S1, 'right:21%;bottom:30%'], ['2', BTN.S2, 'right:3%;bottom:40%'], ['3', BTN.S3, 'right:21%;bottom:2%'], ['4', BTN.S4, 'right:3%;bottom:10%'], ['G', BTN.G, 'right:39%;bottom:6%'],
+      ['◀', BTN.L, at('left', 0, 1)], ['▶', BTN.R, at('left', 2, 1)], ['▲', BTN.U, at('left', 1, 2)], ['▼', BTN.D, at('left', 1, 0)],
+      ['1', BTN.S1, at('right', 2, 1)], ['2', BTN.S2, at('right', 1, 2)], ['3', BTN.S3, at('right', 1, 0)], ['4', BTN.S4, at('right', 0, 1)], ['G', BTN.G, at('right', 3.3, 0.1) + ';border-radius:16px'],
     ];
     for (const [label, bit, pos] of btns) {
       const b = h('button', { style: pos, 'aria-label': label === 'G' ? 'Guard' : label }, label);
