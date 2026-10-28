@@ -49,11 +49,11 @@ export class App {
     });
     stage.querySelector('#pause')!.addEventListener('click', () => this.togglePause());
     addEventListener('pointerdown', () => audio.unlock(), { once: true });
-    // Phones and tablets go full screen on the first tap: browsers only allow it after a tap.
+    // Phones and tablets get a full-screen offer after the first tap (browsers only allow full screen after a tap).
     if (matchMedia('(pointer: coarse)').matches && fullscreenSupported()) {
       addEventListener('click', (e) => {
         if ((e.target as HTMLElement).closest?.('[aria-label="Full screen"]')) return; // that button toggles it itself
-        if (!document.fullscreenElement && !(document as Document & { webkitFullscreenElement?: Element }).webkitFullscreenElement) toggleFullscreen(document.documentElement);
+        setTimeout(() => this.offerFullscreen(), 0); // after the tap's own screen change
       }, { once: true, capture: true });
     }
     addEventListener('keydown', () => audio.unlock(), { once: true });
@@ -71,6 +71,16 @@ export class App {
     if (room) return this.joinOnline(room);
     this.intro();
     if (q.has('subscribe')) this.subscribe();
+  }
+
+  private offerFullscreen() {
+    const d = document as Document & { webkitFullscreenElement?: Element };
+    if (d.fullscreenElement || d.webkitFullscreenElement || this.match) return;
+    const close = modal(this.ui, 'Play full screen?', h('div', { class: 'col' },
+      h('p', {}, 'Full screen hides the browser bars so the fight fills your screen. You can switch any time with the ⛶ button.'),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn', onclick: () => { close(); toggleFullscreen(document.documentElement); } }, '⛶ Play full screen'),
+        h('button', { class: 'btn ghost', onclick: () => close() }, 'Not now'))));
   }
 
   // ---------- shared chrome ----------
