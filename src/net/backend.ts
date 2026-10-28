@@ -24,9 +24,12 @@ export type Balances = Partial<Record<CoinId, number>>;
 export async function currentUser(): Promise<User | null> {
   if (!backendConfigured) return null;
   // Skip loading the library for players who have never signed in.
-  try { if (!localStorage.getItem('kcl.auth')) return null; } catch { return null; }
+  // Links from confirmation and reset emails return with the session in the URL hash.
+  const fromEmail = /access_token=/.test(location.hash);
+  try { if (!fromEmail && !localStorage.getItem('kcl.auth')) return null; } catch { return null; }
   const sb = await supabase();
   const { data } = await sb.auth.getSession();
+  if (fromEmail) history.replaceState(null, '', location.pathname + location.search);
   return data.session?.user ?? null;
 }
 
