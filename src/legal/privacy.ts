@@ -4,7 +4,7 @@
 
 import { h } from '../ui/dom';
 
-export const PRIVACY_VERSION = '2026-10-28';
+export const PRIVACY_VERSION = '2026-10-28.2';
 export const PRIVACY_CONTACT = 'josephacemann@gmail.com';
 const STORE = 'kcl.privacy';
 
@@ -20,7 +20,7 @@ export const PRIVACY_SECTIONS: Section[] = [
     items: [
       'Playing as a guest: nothing is sent to us. Your settings, controls and unfinished campaign are saved in your own browser.',
       'If you create an account: your email address, your password (stored only in scrambled, hashed form by our database provider), and when you signed up and last signed in.',
-      'While signed in: your game coin balances, the history of coins you won or lost, campaign results and online match results.',
+      'While signed in: your game coin balances, the history of coins you won or lost, campaign results, online match results, and the date and time of each visit with your device type (touch or desktop).',
       'If you subscribe to updates: your email address, the date and the version of this policy you agreed to.',
       'Like any website, the servers that deliver the game and run accounts record technical details such as your IP address, browser type and time of each request, to keep the service secure and working.',
     ],
@@ -52,7 +52,7 @@ export const PRIVACY_SECTIONS: Section[] = [
   {
     title: 'How long we keep it',
     items: [
-      'Account and coin data: until you ask us to delete your account.',
+      'Account, coin and visit data: until you ask us to delete your account.',
       'Update subscriptions: until you unsubscribe.',
       'Server logs: for a short period set by our providers.',
     ],

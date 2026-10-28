@@ -21,6 +21,8 @@ button, input, select { font: inherit; }
 #stage {
   position: relative;
   width: min(100vw, calc(100vh * 16 / 9));
+  /* Mobile browsers count the address bar in 100vh, which pushed the bottom of the game off screen. */
+  width: min(100dvw, calc(100dvh * 16 / 9));
   aspect-ratio: 16 / 9;
   background: var(--indigo);
   overflow: hidden;
@@ -252,3 +254,12 @@ body.contrast .note, body.contrast .tag { color: #fff; }
 .detail .strikes { margin: .4em 0; gap: .25em; }
 .detail .strikes li, .detail .combo { padding: .2em .7em; }
 @container (max-width: 760px) { .screen > h2.logo { display: none; } }
+
+/* Dialogs: the title stays put, the body scrolls, and the action buttons stay in view at the bottom. */
+.modal > .card { display: flex; flex-direction: column; overflow: hidden; }
+.modal > .card > :last-child { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.modal > .card > :last-child > .row:last-child:not(:first-child) {
+  position: sticky; bottom: 0; z-index: 1; padding: .5em 0 .1em;
+  background: linear-gradient(transparent, rgba(18,16,48,.97) 35%);
+}
+.modal .detail h2 { display: none; }
