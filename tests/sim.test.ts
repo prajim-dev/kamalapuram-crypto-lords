@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CHARACTERS, CoinId, COMBO_TOTAL } from '../src/data/characters';
 import { Bot } from '../src/game/ai';
 import { BTN, checksum, cloneSim, createSim, MAX_HP, step, St } from '../src/game/sim';
@@ -112,6 +112,9 @@ describe('simulation', () => {
 
 describe('balance', () => {
   it('no Lord dominates in bot-versus-bot fights', () => {
+    // The bots use Math.random; seed it so the result is the same on every run.
+    const rnd = seeded(2026);
+    const spy = vi.spyOn(Math, 'random').mockImplementation(rnd);
     const wins: Record<string, number> = {};
     const games: Record<string, number> = {};
     const ids = CHARACTERS.map((c) => c.id);
@@ -129,6 +132,7 @@ describe('balance', () => {
     }
     const rates = ids.map((id) => [id, (wins[id] ?? 0) / games[id]] as const);
     console.log(rates.map(([id, r]) => `${id} ${(r * 100).toFixed(0)}%`).join('  '));
+    spy.mockRestore();
     for (const [, r] of rates) { expect(r).toBeGreaterThan(0.3); expect(r).toBeLessThan(0.7); }
   });
 });
