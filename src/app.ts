@@ -205,7 +205,7 @@ export class App {
   private home() {
     audio.music('menu');
     const el = this.screen();
-    const diff = h('div', { class: 'col', role: 'radiogroup', 'aria-label': 'Difficulty' });
+    const diff = h('div', { class: 'diff', role: 'radiogroup', 'aria-label': 'Difficulty' });
     const pick = (d: Difficulty) => { this.s.difficulty = d; saveSettings(this.s); render(); };
     const render = () => diff.replaceChildren(...(Object.keys(DIFFICULTY) as Difficulty[]).map((d) =>
       h('button', { class: `btn ${this.s.difficulty === d ? '' : 'ghost'}`, role: 'radio', 'aria-checked': String(this.s.difficulty === d), onclick: () => pick(d) }, DIFFICULTY[d].label)));
@@ -726,13 +726,16 @@ export class App {
       }
     };
     renderKeys();
-    modal(this.ui, 'Settings', h('div', { class: 'col' },
-      slider('Master volume', 'master'), slider('Music and ambience', 'music'), slider('Sound effects and voices', 'sfx'),
+    // Phones and tablets without a keyboard skip key remapping, so settings fit on one screen.
+    const touchOnly = matchMedia('(hover: none) and (pointer: coarse)').matches;
+    const sound = h('div', { class: 'col' }, slider('Master volume', 'master'), slider('Music and ambience', 'music'), slider('Sound effects and voices', 'sfx'),
       check('Reduce motion (no screen shake, fewer particles)', 'reducedMotion'),
       check('High-contrast health bars', 'highContrast'),
-      check('Show controls before each fight', 'showControlsBeforeFight'),
-      h('h3', {}, 'Keys'), h('p', { class: 'note' }, 'Select a key, then press the new one. Esc cancels.'), keys,
-      h('div', { class: 'row' }, h('button', { class: 'btn ghost small', onclick: () => { s.keys = structuredClone(DEFAULT_KEYS); saveSettings(s); this.applySettings(); renderKeys(); } }, 'Reset keys'))));
+      check('Show controls before each fight', 'showControlsBeforeFight'));
+    modal(this.ui, 'Settings', touchOnly ? sound : h('div', { class: 'split' }, sound,
+      h('div', { class: 'col' },
+        h('h3', { style: 'margin:0' }, 'Keys'), h('p', { class: 'note', style: 'margin:0' }, 'Select a key, then press the new one. Esc cancels.'), keys,
+        h('div', { class: 'row' }, h('button', { class: 'btn ghost small', onclick: () => { s.keys = structuredClone(DEFAULT_KEYS); saveSettings(s); this.applySettings(); renderKeys(); } }, 'Reset keys')))));
   }
 
   account(onSignedIn?: () => void) {

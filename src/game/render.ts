@@ -1082,8 +1082,8 @@ export class Renderer {
 
   resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const rect = this.canvas.getBoundingClientRect();
-    const w = Math.max(320, rect.width);
+    // Layout width, not the on-screen box: on an upright phone the stage is turned sideways.
+    const w = Math.max(320, this.canvas.clientWidth);
     this.canvas.width = Math.round(w * dpr);
     this.canvas.height = Math.round((w * H / W) * dpr);
   }
