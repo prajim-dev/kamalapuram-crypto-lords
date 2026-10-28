@@ -63,10 +63,11 @@ export async function resetPassword(email: string) {
   if (error) throw error;
 }
 
-/** Logs a signed-in visit, so each player's play history sits next to their coins. */
-export async function recordSession(platform: 'touch' | 'desktop') {
+/** Logs sign-ins, sign-outs and signed-in visits, so each player's play history sits next to their coins. */
+export async function recordSession(event: 'sign_in' | 'visit' | 'sign_out') {
   const sb = await supabase();
-  const { error } = await sb.rpc('record_session', { p_platform: platform });
+  const platform = matchMedia('(pointer: coarse)').matches ? 'touch' : 'desktop';
+  const { error } = await sb.rpc('record_session', { p_platform: platform, p_event: event });
   if (error) throw error;
 }
 

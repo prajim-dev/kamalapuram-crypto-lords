@@ -56,7 +56,7 @@ export class App {
     const fromEmail = /access_token=/.test(location.hash);
     api.currentUser().then(async (u) => {
       if (!u) return;
-      await this.setUser(u);
+      await this.setUser(u, true, fromEmail ? 'sign_in' : 'visit');
       if (fromEmail) announce('Email confirmed. You are signed in.');
     }).catch(() => {});
     const q = new URLSearchParams(location.search);
@@ -249,12 +249,12 @@ export class App {
   }
 
   /** Signs a player in or out everywhere at once: top bar, balances, waiting coins and the visit log. */
-  private async setUser(u: { id: string; email?: string } | null, claim = true) {
+  private async setUser(u: { id: string; email?: string } | null, claim = true, event: 'sign_in' | 'visit' = 'visit') {
     this.user = u ? { id: u.id, email: u.email } : null;
     this.bal = {};
     this.ui.querySelectorAll<HTMLElement>('.topbar .acct').forEach((b) => this.accountButton(b));
     if (!u) return this.renderBalances();
-    api.recordSession(matchMedia('(pointer: coarse)').matches ? 'touch' : 'desktop').catch(() => {});
+    api.recordSession(event).catch(() => {});
     if (claim && pendingCampaigns().some((p) => !p.claimed)) await this.claimPending(h('div'));
     else await this.refreshBalances();
   }
@@ -769,7 +769,7 @@ export class App {
         h('p', { class: 'note' }, `Signed in as ${this.user.email ?? 'player'}`),
         this.balanceStrip(),
         h('p', { class: 'note' }, 'Coins are fictional game points. They have no money value and cannot be transferred.'),
-        h('button', { class: 'btn ghost', onclick: async () => { await api.signOut(); await this.setUser(null); close(); announce('Signed out'); } }, 'Sign out')));
+        h('button', { class: 'btn ghost', onclick: async () => { await api.recordSession('sign_out').catch(() => {}); await api.signOut(); await this.setUser(null); close(); announce('Signed out'); } }, 'Sign out')));
       this.refreshBalances();
       return;
     }
@@ -816,7 +816,7 @@ export class App {
         close();
         if (u) {
           // The verdict screen collects its own coins and shows what was won.
-          await this.setUser(u, !onSignedIn);
+          await this.setUser(u, !onSignedIn, 'sign_in');
           announce(`Signed in as ${u.email ?? 'player'}`);
         }
         onSignedIn?.();

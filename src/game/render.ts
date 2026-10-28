@@ -66,6 +66,8 @@ export interface Pose {
   legs: [[number, number], [number, number]]; // back, front: hip angle, knee bend
   prop: number; // 0..1 how far the held prop is raised for a strike
   reach: 'hand' | 'foot' | null; // which limb is striking, for the motion smear
+  turn: number; // 0..1 of a full turn about the upright axis, for spin-around strikes
+  ghost: number; // 0..1 strength of the afterimages trailing a strike
 }
 
 const ease = (t: number) => t * t * (3 - 2 * t);
@@ -87,7 +89,8 @@ function attackPhase(f: Fighter): { k: number; p: number; phase: 0 | 1 | 2 } {
 function extension(phase: 0 | 1 | 2, t: number): { out: number; wind: number } {
   if (phase === 0) return { out: 0, wind: ease(t) };
   if (phase === 1) return { out: easeOut(Math.min(1, t * 2.5)), wind: 0 };
-  return { out: 1 - ease(t), wind: 0 };
+  // Recovery springs a little past full reach before settling back, so a strike lands with weight.
+  return { out: 1 - ease(t) + 0.14 * Math.sin(Math.min(1, t * 2.2) * Math.PI) * (1 - t), wind: 0 };
 }
 
 /** Body motion for combo parts: punches, kicks, sweeps, uppercuts, jump kicks and spins. */
@@ -171,13 +174,66 @@ function stance(c: Character, p: Pose, breathe: number, time: number) {
   }
 }
 
+/**
+ * Layers each Lord's fighting persona over a strike, so the same button reads differently per Lord:
+ * Babu boxes tight and crisp, the Swami flows and floats, Annachi spins round into heavy blows,
+ * Netaji plays to the crowd, Gully Gopi bounces in low and fast, and Don Dhandha lunges like a fencer.
+ * `slot` is the strike button (0 jab, 1 heavy, 2 special, 3 finisher) or -1 for a combo part.
+ */
+function persona(c: Character, p: Pose, slot: number, kind: MoveKind | undefined, phase: 0 | 1 | 2, t: number, time: number) {
+  const { out, wind } = extension(phase, t);
+  const heavy = slot === 1 || slot === 2 || kind === 'spin';
+  switch (c.id) {
+    case 'BBL': // tight guard, shoulder rolls into every punch, chin tucked
+      p.head = 0.18; p.lean += 0.06 * out - 0.05 * wind; p.hipX += 6 * out;
+      if (p.reach === 'hand') p.arms[0] = [1.15 - out * 0.2, -2.2];
+      p.ghost = phase === 1 ? 0.5 : 0;
+      break;
+    case 'OMN': // floats, palms trail in slow waves, leaves a shimmer behind
+      p.yOff += 12 + Math.sin(time * 0.09) * 5 + out * 8;
+      p.arms[0][1] += Math.sin(t * Math.PI) * 0.5; p.arms[1][1] += Math.sin(t * Math.PI + 1) * 0.35;
+      p.lean -= 0.05;
+      p.legs = [[p.legs[0][0] - 0.1, p.legs[0][1] + 0.35], [p.legs[1][0], p.legs[1][1] + 0.25]];
+      p.ghost = phase === 2 ? 0.4 : 0.8;
+      break;
+    case 'ANN': // big wind-ups, spins all the way round before heavy blows, plants hard on impact
+      p.hipX -= wind * 10; p.lean -= wind * 0.12;
+      if (heavy && phase === 0) p.turn = ease(t);
+      p.squash += out * 0.05 * (phase === 1 ? 1 : 0);
+      p.legs[0][0] -= 0.12; p.legs[1][0] += 0.1;
+      p.ghost = heavy && phase !== 2 ? 0.9 : phase === 1 ? 0.4 : 0;
+      break;
+    case 'NNT': // showy: wide swings, then a wave to the crowd as the strike recovers
+      p.lean *= 1.25; p.hipX *= 1.2;
+      if (phase === 2 && p.reach === 'hand') p.arms[0] = [mix(p.arms[0][0], 2.7 + Math.sin(time * 0.35) * 0.2, ease(t)), -0.35];
+      if (heavy && phase === 1) p.turn = easeOut(t);
+      p.ghost = phase === 1 ? 0.5 : 0;
+      break;
+    case 'GUL': // low, springy, hops into strikes
+      p.hipY -= 8; p.lean += 0.1;
+      p.yOff += phase === 0 ? Math.sin(t * Math.PI) * 16 : phase === 1 ? 6 * (1 - t) : 0;
+      p.squash += phase === 0 ? -0.05 * Math.sin(t * Math.PI) : 0;
+      p.ghost = phase === 1 ? 0.6 : 0;
+      break;
+    case 'DDN': // barely winds up, then a long fencing lunge
+      if (p.reach === 'hand') {
+        p.legs = [[-0.25 - 0.6 * out, 0.12], [0.3 + 0.55 * out, 0.35 * out]];
+        p.hipX += 20 * out; p.hipY -= 12 * out; p.lean += 0.12 * out;
+        p.arms[0] = [-0.3 * out + 0.25, -1.4];
+      }
+      p.hipX += wind * 3;
+      p.ghost = phase === 1 ? 0.7 : 0;
+      break;
+  }
+}
+
 export function pose(f: Fighter, time: number): Pose {
   const c = BY_ID[f.id];
   const p: Pose = {
     hipX: 0, hipY: 108, lean: 0.05, head: 0, rot: 0, yOff: 0, squash: 0,
     arms: [[0.5, -0.9], [0.7, -1.3]],
     legs: [[-0.18, 0.1], [0.22, 0.1]],
-    prop: 0, reach: null,
+    prop: 0, reach: null, turn: 0, ghost: 0,
   };
   const breathe = Math.sin(time * 0.06 + (f.id.charCodeAt(0) % 7));
   switch (f.st) {
@@ -281,7 +337,7 @@ export function pose(f: Fighter, time: number): Pose {
       } else if (k === 2) { // signature special
         p.arms = [[mix(0.5, 1.5, out) - wind * 0.4, -0.2], [mix(0.7, 1.6, out) - wind * 0.5, -0.1]];
         p.lean = 0.35 * out - wind * 0.12;
-        if (strike.lift && phase === 1) p.rot = c.id === 'ANN' ? -t * TAU : 0;
+        if (strike.lift && phase === 1 && c.id !== 'ANN') p.rot = 0;
         if (strike.lift) p.yOff = Math.sin(Math.min(1, (f.t / (strike.startup + strike.active))) * Math.PI) * 50;
         if (strike.dash) { p.legs = [[-0.9 * out - wind * 0.2, 0.4], [0.8 * out, 0.3]]; p.lean += 0.15 * out; }
         if (strike.hits && !strike.projectile) p.rot = phase === 1 ? t * TAU * 2 : 0;
@@ -313,6 +369,7 @@ export function pose(f: Fighter, time: number): Pose {
         }
         p.prop = 1;
       }
+      persona(c, p, strike.kind ? -1 : k, strike.kind, phase, t, time);
       if (f.y > 0 && !strike.lift) p.hipY = Math.min(p.hipY, 100);
       break;
     }
@@ -332,7 +389,7 @@ export function blendPose(a: Pose, b: Pose, k: number): Pose {
     arms: [[m(a.arms[0][0], b.arms[0][0]), m(a.arms[0][1], b.arms[0][1])], [m(a.arms[1][0], b.arms[1][0]), m(a.arms[1][1], b.arms[1][1])]],
     legs: [[m(a.legs[0][0], b.legs[0][0]), m(a.legs[0][1], b.legs[0][1])], [m(a.legs[1][0], b.legs[1][0]), m(a.legs[1][1], b.legs[1][1])]],
     prop: b.prop > 0 ? b.prop : m(a.prop, 0) > 0.5 ? m(a.prop, 0) : 0,
-    reach: b.reach,
+    reach: b.reach, turn: b.turn, ghost: m(a.ghost, b.ghost),
   };
 }
 
@@ -583,7 +640,10 @@ function drawFighter(ctx: CanvasRenderingContext2D, f: Fighter, time: number, hi
   lx = -f.facing;
   ctx.save();
   ctx.translate(0, -f.y - p.yOff);
-  ctx.scale(f.facing * L.build * (1 + p.squash * 0.6), L.height * (1 - p.squash));
+  // A spin-around squeezes the body through side-on, so it reads as turning in depth, not flipping.
+  const turn = Math.cos(p.turn * TAU);
+  const sx = Math.sign(turn || 1) * Math.max(0.12, Math.abs(turn));
+  ctx.scale(f.facing * sx * L.build * (1 + p.squash * 0.6), L.height * (1 - p.squash));
   ctx.rotate(p.rot);
 
   const { hipX, hipY, neck, backArm, frontArm, backLeg, frontLeg } = rig(p);
@@ -1063,6 +1123,7 @@ export class Renderer {
   private trail: { x: number; y: number }[][] = [[], []];
   private poses: (Pose | null)[] = [null, null];
   private lastPoses: (Pose | null)[] = [null, null];
+  private ghosts: Pose[][] = [[], []];
   private lastFrame = -1;
   private cut: { id: CoinId; text: string; sub: string; t: number } | null = null;
   private cutArt = new Map<CoinId, HTMLCanvasElement>();
@@ -1154,6 +1215,20 @@ export class Renderer {
       const tr = this.trail[i];
       tr.unshift({ x: f.x, y: f.y });
       if (tr.length > 7) tr.pop();
+      const hist = this.ghosts[i];
+      hist.unshift(this.poses[i]!);
+      if (hist.length > 5) hist.pop();
+      const pg = this.poses[i]!.ghost;
+      if (pg > 0.05 && f.st === St.Attack && !this.reduced) {
+        // Strike afterimages: earlier frames of the same move, fading out, in each Lord's style.
+        for (const [n, a] of [[3, 0.2]] as const) {
+          const g = hist[n];
+          if (!g) continue;
+          ctx.save(); ctx.globalAlpha = a * pg; ctx.translate(f.x, 0);
+          drawFighter(ctx, f, this.time, false, g);
+          ctx.restore();
+        }
+      }
       const fast = f.st === St.Attack && Math.abs(f.vx) > 5;
       if (fast && !this.reduced) {
         // Afterimages in the fighter's signature colour during dashes.
