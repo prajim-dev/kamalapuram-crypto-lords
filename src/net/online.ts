@@ -1,11 +1,22 @@
 // Online fights. The lobby and connection setup run over a Supabase Realtime channel;
 // the fight itself runs peer-to-peer over a WebRTC data channel with rollback netcode.
 // If a direct connection cannot be made, inputs are relayed through the same channel instead.
+// When the game uses its same-site relay, the lobby runs over a polled HTTP link instead (polllink.ts).
 
-import type { RealtimeChannel } from '@supabase/supabase-js';
 import { CoinId } from '../data/characters';
 import { cloneSim, SimState, step } from '../game/sim';
-import { realtime } from './backend';
+import { proxied, supabase } from './backend';
+import { PollLink } from './polllink';
+
+/** The parts of a Realtime channel this file uses; PollLink provides the same. */
+interface Link {
+  on(type: string, filter: { event: string }, cb: (m: { payload: any }) => void): unknown; // eslint-disable-line @typescript-eslint/no-explicit-any
+  subscribe(cb: (status: string) => void): unknown;
+  track(meta: unknown): Promise<unknown>;
+  presenceState<T>(): Record<string, T[]>;
+  send(m: { type: 'broadcast'; event: string; payload: unknown }): unknown;
+  unsubscribe(): unknown;
+}
 
 interface Peer { userId: string | null; pick: CoinId | null; ready: boolean; host: boolean }
 
@@ -29,7 +40,8 @@ export class OnlineRoom {
   onError: (msg: string) => void = () => {};
   peerUserId: string | null = null;
 
-  private ch!: RealtimeChannel;
+  private ch!: Link;
+  private polling = false;
   private me = crypto.randomUUID();
   private pc: RTCPeerConnection | null = null;
   private dc: RTCDataChannel | null = null;
@@ -58,8 +70,25 @@ export class OnlineRoom {
   get slot(): 0 | 1 { return this.isHost ? 0 : 1; }
 
   private async connect() {
-    const sb = await realtime();
-    this.ch = sb.channel(`kcl-room-${this.id}`, { config: { presence: { key: this.me }, broadcast: { self: false } } });
+    // With the relay on, every player uses the polled link, so players on blocked networks
+    // (where Realtime cannot be reached) and everyone else still meet in the same room.
+    await this.open(proxied);
+    const others = Object.keys(this.ch.presenceState()).filter((k) => k !== this.me);
+    if (!this.isHost && others.length === 0) {
+      // Give presence a moment to arrive before deciding the host is gone.
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+    if (Object.keys(this.ch.presenceState()).length > 2) {
+      this.leave();
+      throw new Error('This room already has two players.');
+    }
+  }
+
+  private async open(poll: boolean) {
+    this.polling = poll;
+    this.ch = poll
+      ? new PollLink(await supabase(), this.id, this.me)
+      : (await supabase()).channel(`kcl-room-${this.id}`, { config: { presence: { key: this.me }, broadcast: { self: false } } }) as unknown as Link;
     this.ch.on('presence', { event: 'sync' }, () => this.syncPresence());
     this.ch.on('broadcast', { event: 'signal' }, ({ payload }) => this.signal(payload));
     this.ch.on('broadcast', { event: 'start' }, ({ payload }) => this.begin(payload));
@@ -71,15 +100,6 @@ export class OnlineRoom {
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') { clearTimeout(t); rej(new Error('Could not join the room. Try the link again.')); }
       });
     });
-    const others = Object.keys(this.ch.presenceState()).filter((k) => k !== this.me);
-    if (!this.isHost && others.length === 0) {
-      // Give presence a moment to arrive before deciding the host is gone.
-      await new Promise((r) => setTimeout(r, 1500));
-    }
-    if (Object.keys(this.ch.presenceState()).length > 2) {
-      this.leave();
-      throw new Error('This room already has two players.');
-    }
   }
 
   private track() {
@@ -214,7 +234,7 @@ export class OnlineRoom {
     };
 
     const delay = () => (this.direct() ? 2 : 4);
-    const window = () => (this.direct() ? 10 : 20);
+    const window = () => (this.direct() ? 10 : this.polling ? 30 : 20);
     const predict = (f: number) => remote.get(f) ?? remote.get(lastRemote) ?? 0;
     const pair = (f: number): [number, number] => {
       const l = local.get(f) ?? 0;
@@ -229,7 +249,7 @@ export class OnlineRoom {
       for (let f = from; f <= upTo; f++) list.push(local.get(f) ?? 0);
       if (this.direct()) {
         this.dc!.send(new Int32Array([from, ...list]).buffer);
-      } else if (++sendTick % 4 === 0) {
+      } else if (++sendTick % (this.polling ? 8 : 4) === 0) {
         // Relay through Supabase: fewer, larger messages to stay inside realtime limits.
         this.ch.send({ type: 'broadcast', event: 'in', payload: { f: from, i: list } });
       }
