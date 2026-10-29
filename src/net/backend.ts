@@ -11,6 +11,7 @@ const KEY = import.meta.env.VITE_SUPABASE_KEY as string | undefined;
 // internet provider blocks *.supabase.co, as several Indian providers do. A path like "api" is
 // resolved against the game page.
 const PROXY = import.meta.env.VITE_SUPABASE_PROXY as string | undefined;
+export const proxied = !!PROXY;
 
 export const backendConfigured = !!(URL && KEY);
 
@@ -22,17 +23,6 @@ export function supabase(): Promise<SupabaseClient> {
   client ??= import('@supabase/supabase-js').then(({ createClient }) =>
     createClient(base, KEY!, { auth: { persistSession: true, storageKey: 'kcl.auth' } }));
   return client;
-}
-
-let live: Promise<SupabaseClient> | null = null;
-
-/** The client for online rooms. Realtime needs a live socket, which the relay cannot carry, so it goes direct. */
-export function realtime(): Promise<SupabaseClient> {
-  if (!PROXY) return supabase();
-  if (!backendConfigured) return Promise.reject(new Error('Online play is not set up on this copy of the game.'));
-  live ??= import('@supabase/supabase-js').then(({ createClient }) =>
-    createClient(URL!, KEY!, { auth: { persistSession: false, autoRefreshToken: false, storageKey: 'kcl.live' } }));
-  return live;
 }
 
 export type Balances = Partial<Record<CoinId, number>>;
