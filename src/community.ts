@@ -5,5 +5,5 @@ export const COMMUNITY = {
   repo: REPO,
   discussions: `${REPO}/discussions`,
   issues: `${REPO}/issues/new/choose`,
-  sponsor: 'https://github.com/sponsors/prajim-dev',
+  sponsor: 'https://www.qdynamics.in/contact-our-expert-software-developers',
 };

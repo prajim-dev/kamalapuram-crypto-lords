@@ -646,7 +646,7 @@ export class App {
         link(COMMUNITY.discussions, 'Discussions'),
         link(COMMUNITY.issues, 'Report a bug', 'btn ghost'),
         link(COMMUNITY.repo, 'Code on GitHub', 'btn ghost'),
-        link(COMMUNITY.sponsor, '♥ Sponsor', 'btn ghost'))));
+        link(COMMUNITY.sponsor, '♥ Support or sponsor', 'btn ghost'))));
   }
 
   // ---------- touch ----------

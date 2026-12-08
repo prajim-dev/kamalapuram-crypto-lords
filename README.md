@@ -14,7 +14,7 @@
   <a href="https://github.com/prajim-dev/kamalapuram-crypto-lords/discussions">Discussions</a> ·
   <a href="CONTRIBUTING.md">Contribute</a> ·
   <a href="https://github.com/prajim-dev/kamalapuram-crypto-lords/issues/new/choose">Report a bug</a> ·
-  <a href="https://github.com/sponsors/prajim-dev">♥ Sponsor</a>
+  <a href="https://www.qdynamics.in/contact-our-expert-software-developers">♥ Support or sponsor</a>
 </p>
 
 <p align="center">
@@ -74,7 +74,7 @@ This is a community game now. Here is how to be part of it:
 - 🐞 **[Issues](https://github.com/prajim-dev/kamalapuram-crypto-lords/issues/new/choose):** report a bug or a balance problem, or propose a feature.
 - 🛠️ **[Contribute](CONTRIBUTING.md):** code, art direction, sound, writing and translations are all welcome. Look for [`good first issue`](https://github.com/prajim-dev/kamalapuram-crypto-lords/labels/good%20first%20issue) and [`help wanted`](https://github.com/prajim-dev/kamalapuram-crypto-lords/labels/help%20wanted).
 - ⭐ **Star and watch** the repository (Releases only) to hear about new versions.
-- ♥ **[Sponsor](https://github.com/sponsors/prajim-dev)** to keep the game free and ad-free.
+- ♥ **[Support or sponsor](https://www.qdynamics.in/contact-our-expert-software-developers)** to keep the game free and ad-free.
 
 ### Where we would love help
 
