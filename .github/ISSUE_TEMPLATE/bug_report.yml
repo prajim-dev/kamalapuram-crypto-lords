@@ -1,0 +1,46 @@
+name: Bug report
+description: Something broke, looks wrong or feels unfair
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for helping make the ledger fair. Please fill in what you can.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it?
+      placeholder: |
+        1. Solo campaign on Medium as Gully Gajju
+        2. Against Don Dhandha, jump and press Strike 3
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: device
+    attributes:
+      label: Device
+      options: [Laptop or desktop, Phone, Tablet, Other]
+    validations:
+      required: true
+  - type: dropdown
+    id: controls
+    attributes:
+      label: Controls
+      options: [Keyboard, Gamepad, Touch]
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version
+      placeholder: Chrome 131 on Android 15
+  - type: textarea
+    id: media
+    attributes:
+      label: Screenshot or clip
+      description: Drag files here. Anything in the browser console (F12) helps too.

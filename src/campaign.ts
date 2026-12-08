@@ -1,5 +1,5 @@
 // Campaign rules: five opponents in random order, three attempts each.
-// The browser only tracks progress; Supabase decides the actual coin rewards when they are claimed.
+// Rewards are added to the player's local wallet (wallet.ts) when a campaign ends.
 
 import { ATTEMPTS_PER_OPPONENT, CHARACTERS, COIN_REWARD, CoinId } from './data/characters';
 import { Difficulty } from './game/ai';
@@ -45,7 +45,7 @@ export function recordFight(c: Campaign, won: boolean): Outcome {
 export const finished = (c: Campaign) => c.index >= c.order.length;
 export const wins = (c: Campaign) => c.results.filter((r) => r.won).length;
 
-/** Mirrors the server's reward rule so the player sees the right number before claiming. */
+/** The reward rule: coins per win and loss, plus a bonus title for three or more wins. */
 export function previewReward(c: Campaign): { delta: number; title: string } {
   const w = wins(c);
   const l = c.results.length - w;
@@ -54,15 +54,4 @@ export function previewReward(c: Campaign): { delta: number; title: string } {
   if (c.results.length === 5 && w === 5) { delta += COIN_REWARD.cryptolord; title = 'Cryptolord'; }
   else if (w >= 3) { delta += COIN_REWARD.advocate; title = 'Advocate of Digitalization'; }
   return { delta, title };
-}
-
-// Unclaimed campaigns of a guest live only in this browser tab's session.
-const PENDING = 'kcl.pending.v1';
-
-export function pendingCampaigns(): Campaign[] {
-  try { return JSON.parse(sessionStorage.getItem(PENDING) || '[]'); } catch { return []; }
-}
-
-export function savePending(list: Campaign[]) {
-  try { sessionStorage.setItem(PENDING, JSON.stringify(list.filter((c) => !c.claimed))); } catch { /* not fatal */ }
 }

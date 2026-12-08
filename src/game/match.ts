@@ -1,4 +1,4 @@
-// Runs one fight: fixed 60 Hz simulation, rendering, sound and effects. Online play swaps in its own stepper.
+// Runs one fight: fixed 60 Hz simulation, rendering, sound and effects. A networked mode can swap in its own stepper.
 
 import { BY_ID, CoinId, moveOf } from '../data/characters';
 import { audio } from './audio';
@@ -18,7 +18,7 @@ export interface MatchSetup {
   inputs: (s: SimState) => [number, number];
   /** Game speed for offline fights (1 = full speed). Easier levels play a little slower. */
   speed?: number;
-  /** Optional replacement for the local stepper (used by online rollback). */
+  /** Optional replacement for the local stepper (for a future online rollback mode). */
   stepper?: { advance: (s: SimState) => SimState; dispose: () => void };
 }
 

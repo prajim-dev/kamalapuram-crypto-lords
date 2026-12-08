@@ -1,0 +1,22 @@
+name: Feature or improvement
+description: Suggest a change to the game, its controls or its tools
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What would you like, and what problem or fun does it add?
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How it might work
+      description: Screens, controls, rules. Rough is fine.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Can you help build it?
+      options:
+        - label: I'd like to work on this

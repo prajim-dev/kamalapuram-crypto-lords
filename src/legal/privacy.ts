@@ -1,75 +1,40 @@
 // The game's privacy policy. It follows the QDynamics site policy but only covers what this game collects.
-// Shown in the consent step before sign-up or subscribing, and as the stand-alone privacy.html page.
-// Bump PRIVACY_VERSION whenever the text changes in substance, so players are asked to agree again.
+// Shown from the home screen and as the stand-alone privacy.html page.
+// Bump PRIVACY_VERSION whenever the text changes in substance.
 
 import { h } from '../ui/dom';
 
-export const PRIVACY_VERSION = '2026-10-28.2';
+export const PRIVACY_VERSION = '2026-12-08.1';
 export const PRIVACY_CONTACT = 'josephacemann@gmail.com';
-const STORE = 'kcl.privacy';
 
 interface Section { title: string; items: string[] }
 
 export const PRIVACY_INTRO =
-  'Kamalapuram Crypto Lords is a free browser game made by QDynamics (Q Dynamics Pvt Ltd), who control the personal data described here. ' +
+  'Kamalapuram Crypto Lords is a free, open-source browser game made by QDynamics (Q Dynamics Pvt Ltd). ' +
   'This short policy covers the game only. It follows the main QDynamics privacy policy at qdynamics.in/privacy-policy.';
 
 export const PRIVACY_SECTIONS: Section[] = [
   {
     title: 'What we collect',
     items: [
-      'Playing as a guest: nothing is sent to us. Your settings, controls and unfinished campaign are saved in your own browser.',
-      'If you create an account: your email address, your password (stored only in scrambled, hashed form by our database provider), and when you signed up and last signed in.',
-      'While signed in: your game coin balances, the history of coins you won or lost, campaign results, online match results, and the date and time of each visit with your device type (touch or desktop).',
-      'If you subscribe to updates: your email address, the date and the version of this policy you agreed to.',
-      'Like any website, the servers that deliver the game and run accounts record technical details such as your IP address, browser type and time of each request, to keep the service secure and working.',
+      'Nothing about you. There are no accounts, no sign-in, no email list and no analytics in the game.',
+      'Your coins, settings, controls and whether you have seen the intro are saved in your own browser (local storage). They never leave your device, and clearing your browser data removes them.',
+      'Like any website, the server that delivers the game files records technical details such as your IP address, browser type and time of each request, to keep the service secure and working.',
     ],
   },
   {
-    title: 'Online fights',
+    title: 'Why and who',
     items: [
-      'Online fights connect your browser directly to your friend’s browser. To do that, each player’s IP address is shared with the other player’s browser and with a public connection helper (STUN server run by Google).',
-      'Only the invite code, your chosen Lord and your button presses are sent during a fight. There is no voice or video.',
+      'We do not sell data, show ads, or use advertising or tracking cookies. Coins are fictional game points with no money value.',
+      'Hostinger hosts qdynamics.in, which serves the game files and keeps those server logs for a short period.',
+      'Links to GitHub (Discussions, issues, sponsoring) take you to GitHub, which has its own privacy policy.',
     ],
   },
   {
-    title: 'Why we use it',
+    title: 'Your rights and questions',
     items: [
-      'To run your account, keep your coins and let you recover your password.',
-      'To send the game updates you asked for, if you subscribed. You can unsubscribe at any time.',
-      'To stop cheating and abuse.',
-      'We do not sell your data, show ads, or use advertising or tracking cookies. Coins are fictional game points with no money value.',
-    ],
-  },
-  {
-    title: 'Who handles it for us',
-    items: [
-      'Supabase runs the accounts and the game database, in its Mumbai (India) region.',
-      'Hostinger hosts qdynamics.in, which serves the game files.',
-      'They process the data only to provide these services to us.',
-    ],
-  },
-  {
-    title: 'How long we keep it',
-    items: [
-      'Account, coin and visit data: until you ask us to delete your account.',
-      'Update subscriptions: until you unsubscribe.',
-      'Server logs: for a short period set by our providers.',
-    ],
-  },
-  {
-    title: 'Your rights',
-    items: [
-      'You can ask to see, correct or delete your data, withdraw your consent, or unsubscribe, by emailing ' + PRIVACY_CONTACT + '. We reply within 30 days.',
-      'These rights apply under India’s Digital Personal Data Protection Act, 2023, and, if you live in Europe, the GDPR.',
-      'Accounts and updates are for people aged 18 or over, or younger players with a parent’s or guardian’s permission.',
-    ],
-  },
-  {
-    title: 'Security and changes',
-    items: [
-      'Data travels over encrypted connections and is stored with access controls. No system on the internet can be guaranteed fully secure.',
-      'If this policy changes in a way that matters, the game will ask you to agree again. Questions: ' + PRIVACY_CONTACT + '.',
+      'Under India’s Digital Personal Data Protection Act, 2023, and, if you live in Europe, the GDPR, you can ask what we hold about you. For this game the answer is only the short-lived server logs above. Email ' + PRIVACY_CONTACT + '; we reply within 30 days.',
+      'If this policy changes in a way that matters, we will update this page and its version.',
     ],
   },
 ];
@@ -80,12 +45,4 @@ export function privacyContent(headingLevel: 'h2' | 'h3' = 'h3'): HTMLElement {
     h('p', {}, PRIVACY_INTRO),
     ...PRIVACY_SECTIONS.flatMap((s) => [h(headingLevel, {}, s.title), h('ul', {}, ...s.items.map((t) => h('li', {}, t)))]),
     h('p', { class: 'note' }, `Version ${PRIVACY_VERSION}.`));
-}
-
-export function hasAgreed(): boolean {
-  try { return localStorage.getItem(STORE) === PRIVACY_VERSION; } catch { return false; }
-}
-
-export function rememberAgreement() {
-  try { localStorage.setItem(STORE, PRIVACY_VERSION); } catch { /* storage blocked: we ask again next time */ }
 }

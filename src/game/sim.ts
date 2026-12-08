@@ -1,5 +1,5 @@
 // Deterministic fight simulation. Pure data in, pure data out, fixed 60 steps per second.
-// Online play re-runs it for rollback, so it must not read clocks, Math.random or the DOM.
+// It stays rollback-ready (a future online mode re-runs it), so it must not read clocks, Math.random or the DOM.
 
 import { AIR_KICK, AIR_PUNCH, BY_ID, CoinId, LOW_KICK, LOW_PUNCH, moveOf, ROUND_SECONDS, Strike } from '../data/characters';
 

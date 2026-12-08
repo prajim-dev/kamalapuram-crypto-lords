@@ -1,83 +1,134 @@
-# Kamalapuram Crypto Lords
+<p align="center">
+  <img src="public/og-image.jpg" alt="Kamalapuram Crypto Lords: two Lords trade blows in a neon city street" width="720">
+</p>
 
-A free 2D arcade fighting game for the browser, made by [Q Dynamics](https://qdynamics.in).
-Six satirical Lords of Kamalapuram fight for control of the city's ledger, each with their own fictional coin.
+<h1 align="center">Kamalapuram Crypto Lords</h1>
 
-- **Solo campaign** against five rivals, with Easy, Medium and Hard computer opponents. Three attempts per rival.
-- **Two players on one computer**, sharing a keyboard or with two gamepads.
-- **Online with a friend** through a private invite link, peer to peer with rollback netcode.
-- **Phones and tablets** get on-screen touch controls and a full-screen button.
-- Four signature strikes and two combos per Lord. Every Lord deals the same total damage; they differ in speed, reach and style.
-- Weighty, readable fights: strikes wind up, snap and follow through, hits freeze the frame and knock fighters back, and long strings deal less damage. Easy and Medium also run the whole fight a little slower.
-- Optional accounts (email and password) keep the coins you win. Coins are fictional game points with no money value.
-- A short privacy policy (`privacy.html`, also shown in the game). New players agree to it before creating an account or subscribing to updates by email.
+<p align="center">
+  <b>Six coins. Six claimants. One ledger.</b><br>
+  A free, open-source 2D fighting game that runs in any browser. No download, no sign-in, no tracking.
+</p>
 
-The whole game is a static site: about 35 KB of gzipped JavaScript to start playing (the account and online code, about 30 KB more, loads only when needed), no image or audio files (art is drawn in code and sound is synthesised with Web Audio).
+<p align="center">
+  <a href="https://www.qdynamics.in/games/kamalapuram-crypto-lords/"><b>▶ Play now</b></a> ·
+  <a href="https://github.com/prajim-dev/kamalapuram-crypto-lords/discussions">Discussions</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a> ·
+  <a href="https://github.com/prajim-dev/kamalapuram-crypto-lords/issues/new/choose">Report a bug</a> ·
+  <a href="https://www.qdynamics.in/contact-our-expert-software-developers">♥ Support or sponsor</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/prajim-dev/kamalapuram-crypto-lords/actions/workflows/ci.yml"><img src="https://github.com/prajim-dev/kamalapuram-crypto-lords/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/licence-MIT-2ed3c6" alt="MIT licence">
+  <img src="https://img.shields.io/badge/sign--in-none-e8b730" alt="No sign-in">
+  <img src="https://img.shields.io/badge/PRs-welcome-5de033" alt="PRs welcome">
+</p>
+
+---
+
+## Why this game exists
+
+Everyone has met a Lord of Kamalapuram. The dealmaker who fixes every public problem with a premium subscription. The guru with a seven-step package for enlightenment. The strongman who cuts a ribbon on every promise. Each one is selling you a coin, and each one swears theirs is the one that will run the whole town.
+
+**Kamalapuram Crypto Lords** turns that into a fighting game. Six satirical Lords, each with their own fictional coin, battle for control of the city's Central Ledger. Win and their coin becomes the currency of every trade. Lose and the ledger takes its cut.
+
+It is a joke with a point: hype is loud, promises are cheap, and the ledger always remembers. The satire is aimed at systems and stereotypes, never at real people, parties or faiths.
+
+It is also an experiment by [QDynamics](https://www.qdynamics.in) in how much game you can fit into a single web page, and an open invitation for players, artists and developers, especially from India, to build the next chapter with us.
+
+## What makes it different
+
+| | |
+|---|---|
+| **Tiny and instant** | About 35 KB of gzipped JavaScript. There are **no image or audio files** in the game: every fighter, arena and effect is drawn in code, and all music, voices and hits are synthesised live with the Web Audio API. It loads on a slow phone connection in a second or two. |
+| **No sign-in, no tracking** | No accounts, no email list, no analytics, no ads. Your coins and settings live in your own browser's local storage and never leave your device. |
+| **A real fighting engine** | A deterministic 60 Hz simulation with no clocks or randomness inside, so every fight can be replayed frame for frame. That makes it testable, fair, and ready for rollback netcode. |
+| **Fair by design** | Every Lord deals the same total damage. They differ in speed, reach and style, and an automated balance test keeps it that way. |
+| **Plays everywhere** | Keyboard, two gamepads, or on-screen touch controls with a thumb stick. Phones, tablets, laptops. |
+| **Accessible** | Remappable keys, reduced motion, high-contrast health bars, screen-reader announcements and an adjustable pace on Easy and Medium. |
+
+## Meet the Lords
+
+| Lord | Coin | Fighting style |
+|---|---|---|
+| **Babu Bullion**, the Corporate Kingpin | Bullion Coin | Thinks every problem can be fixed with an acquisition or a very expensive slide deck. |
+| **Swami Screenshotananda**, the Guru of Infinite Wisdom | Om-Net Coin | Calm pauses, then cosmic theatrics. |
+| **Annachi Allowance**, the Master of Local Promises | Allowance Coin | Treats announcements as special attacks. |
+| **Netaji Notification**, the Campaign Perpetual | Notification Coin | Turns any situation into a rally. Has a slogan ready for every defeat. |
+| **Gully Gajju**, the King of Shortcut Economics | Gully Coin | Fights dirty, in a cartoon way, with whatever is lying around. |
+| **Don Dhandha**, the Shadow Ledger | Dhandha Coin | Unnervingly polite until the fight begins. |
+
+Each has four signature strikes and two three-hit combos. Chain strikes, time the third for a **CRITICAL** hit, duck the high ones and jump the low ones.
+
+## Ways to play
+
+- **Solo campaign:** pick a Lord and fight the other five, with three attempts each, on Easy, Medium or Hard. Beat all five to become the **Cryptolord**; beat three to become an **Advocate of Digitalization**.
+- **Two players, one device:** share a keyboard or plug in two gamepads.
+- **Your wallet:** coins you win are kept in this browser. Coins are fictional game points with no money value.
+
+## Join the community
+
+This is a community game now. Here is how to be part of it:
+
+- 💬 **[Discussions](https://github.com/prajim-dev/kamalapuram-crypto-lords/discussions):** pitch a new Lord or arena, share fight tips and fan art, show off a Cryptolord run.
+- 🐞 **[Issues](https://github.com/prajim-dev/kamalapuram-crypto-lords/issues/new/choose):** report a bug or a balance problem, or propose a feature.
+- 🛠️ **[Contribute](CONTRIBUTING.md):** code, art direction, sound, writing and translations are all welcome. Look for [`good first issue`](https://github.com/prajim-dev/kamalapuram-crypto-lords/labels/good%20first%20issue) and [`help wanted`](https://github.com/prajim-dev/kamalapuram-crypto-lords/labels/help%20wanted).
+- ⭐ **Star and watch** the repository (Releases only) to hear about new versions.
+- ♥ **[Support or sponsor](https://www.qdynamics.in/contact-our-expert-software-developers)** to keep the game free and ad-free.
+
+### Where we would love help
+
+- **Online play without servers:** a serverless WebRTC mode where friends swap a short code. The simulation is already rollback-ready.
+- **New Lords and arenas** that satirise a system, not a person.
+- **Translations:** Telugu, Hindi, Tamil, Kannada, Malayalam and beyond.
+- **Tournament and training modes**, combo trials and replays.
+- **Sound and music** made with the built-in synthesiser.
 
 ## Quick start
 
-You need [Node.js](https://nodejs.org) 18 or newer.
+You need [Node.js](https://nodejs.org) 18 or newer. There are no keys, accounts or environment variables to set up.
 
 ```bash
 git clone https://github.com/prajim-dev/kamalapuram-crypto-lords.git
 cd kamalapuram-crypto-lords
 npm install
-cp .env.example .env   # then add your Supabase URL and publishable key, or leave empty
-npm run dev            # opens a local server with hot reload
+npm run dev            # local server with hot reload
 ```
 
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Local development server |
-| `npm test` | Simulation, balance and combo tests (Vitest) |
+| `npm test` | Simulation, balance, combo and wallet tests (Vitest) |
 | `npm run build` | Type-checks and builds the static site into `dist/` |
 | `npm run preview` | Serves the built `dist/` folder locally |
 
-## Supabase setup (accounts, coins and online play)
+## Deploy your own copy
 
-Solo and local play work without any backend. Accounts, saved coins and online rooms need a free [Supabase](https://supabase.com) project:
+`npm run build` produces a self-contained `dist/` folder with relative paths. Upload its contents to any static host (Apache, Nginx, Hostinger, Netlify, Vercel, Cloudflare Pages, GitHub Pages, S3) and open `index.html`. No server code or database is needed. Details are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
-1. Create a project and open **SQL Editor**.
-2. Run the files in `supabase/migrations/` in name order. They create the coin tables, the update-subscribers list, row-level security and the server functions that award coins and add subscribers. Or, with the Supabase CLI: `supabase link --project-ref <ref>` then `supabase db push`.
-3. In **Authentication → URL Configuration**, set the Site URL to where you will host the game (for example `https://example.com/games/kamalapuram-crypto-lords/`) and add it to Redirect URLs.
-4. Optional: in **Authentication → Emails → SMTP Settings**, add your own mail server so verification emails come from your domain.
-5. Copy the project URL and the publishable key from **Project Settings → API** into `.env`, then rebuild.
-
-Online fights use Supabase Realtime only to find each other and exchange connection details. The fight itself runs directly between the two browsers over WebRTC, falling back to relaying inputs through Realtime when a direct connection is blocked.
-
-Free Supabase projects pause after a week without traffic. The included daily job (`.github/workflows/keep-supabase-awake.yml`, or `scripts/keep-awake.sh` from any cron) keeps it awake; add the `SUPABASE_URL` and `SUPABASE_KEY` repository secrets to switch it on. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#keep-supabase-awake).
-
-## Deploy
-
-`npm run build` produces a self-contained `dist/` folder with relative paths, so it works from any folder on any static host (Apache, Nginx, Hostinger, Netlify, GitHub Pages, S3). Upload the contents of `dist/` and open `index.html`.
-
-Step-by-step instructions, including Hostinger and adding the game to an existing website, are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
-
-## Project layout
+## How it is built
 
 ```
 src/
   data/characters.ts   the six Lords: strikes, combos, looks, arenas (all balance numbers live here)
-  game/sim.ts          deterministic 60 Hz fight simulation (rollback-safe: no clocks or randomness)
+  game/sim.ts          deterministic 60 Hz fight simulation (no clocks or randomness inside)
   game/ai.ts           computer opponent with three difficulty profiles
   game/render.ts       canvas renderer: rigged vector fighters, arenas, effects, HUD
   game/audio.ts        synthesised music, ambience, voices and effects
   game/match.ts        runs one fight: timing, sound and effects
   game/input.ts        keyboard, gamepad and touch input
-  net/backend.ts       Supabase accounts and coin claims (loaded only when needed)
-  net/online.ts        online rooms, WebRTC and rollback netcode
-  legal/privacy.ts     the game's privacy policy text and consent version
-  app.ts               menus, story, campaign flow, settings, sign-up, privacy consent, updates sign-up
+  campaign.ts          campaign rules and rewards
+  wallet.ts            the player's coins, kept in local storage
+  community.ts         links to this repository
+  legal/privacy.ts     the game's privacy policy text
+  app.ts               menus, story, campaign flow, settings and community screens
 privacy.html           stand-alone privacy policy page
-site/games/index.html  the games page used on qdynamics.in (links to the game, subscribe and privacy)
-supabase/migrations/   database schema and server functions
+site/games/index.html  the games page used on qdynamics.in
 tests/                 Vitest suite
 ```
 
-## Contributing
-
-Pull requests are welcome. Please run `npm test` and `npm run build` before opening one. Characters are satire of systems and stereotypes, not of real people; please keep it that way and avoid real political party or religious symbols.
-
 ## Licence
 
-© Q Dynamics Pvt Ltd. All rights reserved unless a `LICENSE` file in this repository says otherwise.
+The code is [MIT licensed](LICENSE). The QDynamics name and logo, the game's name and the six Lords as characters are reserved: see [TRADEMARKS.md](TRADEMARKS.md). Fork freely, and give your own version its own name.
+
+Made in India by [QDynamics](https://www.qdynamics.in) and the people in the [contributors list](https://github.com/prajim-dev/kamalapuram-crypto-lords/graphs/contributors).
