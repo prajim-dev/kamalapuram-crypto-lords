@@ -38,7 +38,7 @@ export class Input {
   constructor(maps: [KeyMap, KeyMap]) {
     this.maps = maps;
     addEventListener('keydown', (e) => {
-      // Typing in a form (email, password, invite code) must never be swallowed by the fight controls.
+      // Typing in a form (a search box, a key name) must never be swallowed by the fight controls.
       if (isTyping(e.target)) return;
       if (this.isGameKey(e.code)) e.preventDefault();
       this.down.add(e.code);

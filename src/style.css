@@ -212,7 +212,7 @@ body.contrast .note, body.contrast .tag { color: #fff; }
 .consent { display: flex; align-items: center; flex-wrap: wrap; gap: .4em; text-align: left; }
 .consent input { width: 1.4em; height: 1.4em; accent-color: var(--gold); margin: 0; }
 .linkish { background: none; border: 0; padding: 0; color: var(--teal); text-decoration: underline; cursor: pointer; }
-.modal a.btn { text-decoration: none; display: inline-flex; align-items: center; }
+a.btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
 
 /* Dialog close button stays clear of the title and the first control. */
 .modal { padding: 2%; }

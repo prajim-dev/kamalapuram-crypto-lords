@@ -1,4 +1,4 @@
-// Screens and game flow: intro, character pick, campaign, results, accounts, settings and online lobby.
+// Screens and game flow: intro, character pick, campaign, results, coins, settings and community links.
 
 import { BY_ID, CHARACTERS, CoinId, COIN_REWARD, COMBO_INPUTS } from './data/characters';
 import { Bot, Difficulty } from './game/ai';
@@ -7,12 +7,12 @@ import { ACTION_LABELS, Action, DEFAULT_KEYS, Input, keyName } from './game/inpu
 import { Match, MatchSetup } from './game/match';
 import { drawCoin, drawPortrait, Renderer } from './game/render';
 import { BTN } from './game/sim';
-import { Campaign, finished, newCampaign, pendingCampaigns, previewReward, recordFight, savePending, wins } from './campaign';
+import { Campaign, finished, newCampaign, previewReward, recordFight, wins } from './campaign';
 import { loadSettings, saveSettings, Settings } from './settings';
 import { announce, fullscreenSupported, h, modal, toggleFullscreen } from './ui/dom';
-import * as api from './net/backend';
-import { hasAgreed, privacyContent, PRIVACY_CONTACT, PRIVACY_VERSION, rememberAgreement } from './legal/privacy';
-import type { OnlineRoom } from './net/online';
+import { privacyContent } from './legal/privacy';
+import { Balances, balances, collect, resetWallet } from './wallet';
+import { COMMUNITY } from './community';
 
 const DIFFICULTY: Record<Difficulty, { label: string; blurb: string; crit: number; speed: number }> = {
   easy: { label: 'Easy · Friendly rival', blurb: 'A slower fight, slow reactions and a generous CRITICAL timing window. Great for learning.', crit: 16, speed: 0.85 },
@@ -20,7 +20,7 @@ const DIFFICULTY: Record<Difficulty, { label: string; blurb: string; crit: numbe
   hard: { label: 'Hard · Ledger enforcer', blurb: 'Full speed, fast reactions, smart defence and it punishes every missed strike. Still beatable.', crit: 7, speed: 1 },
 };
 
-type Mode = { kind: 'solo'; difficulty: Difficulty } | { kind: 'local' } | { kind: 'online'; room: OnlineRoom };
+type Mode = { kind: 'solo'; difficulty: Difficulty } | { kind: 'local' };
 
 export class App {
   /** Arena shown behind the menus; follows the player's last pick. */
@@ -29,12 +29,10 @@ export class App {
   r: Renderer;
   input: Input;
   s: Settings;
-  user: { id: string; email?: string } | null = null;
-  bal: api.Balances = {};
+  bal: Balances = balances();
   private portraits = new Set<{ cv: HTMLCanvasElement; id: CoinId; win: boolean }>();
   private match: Match | null = null;
   private pauseClose: (() => void) | null = null;
-  private skipVerdictPrompt = false;
 
   constructor(private stage: HTMLElement) {
     this.ui = stage.querySelector('#ui')!;
@@ -60,17 +58,11 @@ export class App {
   }
 
   async start() {
-    const fromEmail = /access_token=/.test(location.hash);
-    api.currentUser().then(async (u) => {
-      if (!u) return;
-      await this.setUser(u, true, fromEmail ? 'sign_in' : 'visit');
-      if (fromEmail) announce('Email confirmed. You are signed in.');
-    }).catch(() => {});
     const q = new URLSearchParams(location.search);
-    const room = q.get('room');
-    if (room) return this.joinOnline(room);
+    // Old invite links (?room=) and update links (?subscribe) from earlier versions open the game as usual.
+    if (q.has('room') || q.has('subscribe')) history.replaceState(null, '', location.pathname);
     this.intro();
-    if (q.has('subscribe')) this.subscribe();
+    if (q.has('subscribe')) this.community();
   }
 
   private offerFullscreen() {
@@ -98,8 +90,8 @@ export class App {
     return h('nav', { class: 'topbar', 'aria-label': 'Game menu' },
       h('button', { class: 'btn ghost', onclick: () => this.controls() }, 'Controls'),
       h('button', { class: 'btn ghost', onclick: () => this.settings() }, 'Settings'),
-      h('button', { class: 'btn ghost', onclick: () => this.subscribe() }, 'Get updates'),
-      this.accountButton(h('button', { class: 'btn ghost acct', onclick: () => this.account() })),
+      h('button', { class: 'btn ghost', onclick: () => this.community() }, 'Community'),
+      h('button', { class: 'btn ghost', onclick: () => this.coins() }, 'My coins'),
       fullscreenSupported() ? h('button', { class: 'btn ghost', 'aria-label': 'Full screen', title: 'Full screen', onclick: () => toggleFullscreen(document.documentElement) }, '⛶') : null);
   }
 
@@ -230,7 +222,7 @@ export class App {
       h('div', { class: 'row', style: 'align-items:stretch' },
         h('div', { class: 'card col pop', style: 'width:22em' },
           h('h3', {}, 'Solo campaign'),
-          h('p', { class: 'note' }, 'Fight the other five Lords. Coins are saved to your account when you collect them.'),
+          h('p', { class: 'note' }, 'Fight the other five Lords. No sign-in: the coins you win are saved in this browser.'),
           diff,
           h('button', { class: 'btn alt', onclick: () => this.select({ kind: 'solo', difficulty: this.s.difficulty }) }, 'Play solo')),
         h('div', { class: 'card col pop', style: 'width:16em' },
@@ -238,52 +230,27 @@ export class App {
           h('p', { class: 'note' }, 'Share a keyboard or plug in two gamepads. A friendly match: no coins change hands.'),
           h('button', { class: 'btn alt', onclick: () => this.select({ kind: 'local' }) }, 'Play together')),
         h('div', { class: 'card col pop', style: 'width:16em' },
-          h('h3', {}, 'Invite a friend online'),
-          h('p', { class: 'note' }, 'Get a private link, send it to a friend and fight in real time. Signed-in winners earn coins.'),
-          h('button', { class: 'btn alt', onclick: () => this.hostOnline() }, 'Create invite link'))),
+          h('h3', {}, 'Build the next Lord'),
+          h('p', { class: 'note' }, 'The game is open source. Suggest a Lord, an arena or a combo, report a bug, or send code.'),
+          h('a', { class: 'btn alt', href: COMMUNITY.repo, target: '_blank', rel: 'noopener' }, 'Join on GitHub'))),
       h('div', { class: 'spacer' }),
       this.balanceStrip(),
       h('div', { class: 'row' },
-        h('button', { class: 'btn ghost small', onclick: () => this.subscribe() }, 'Get game updates by email'),
+        h('button', { class: 'btn ghost small', onclick: () => this.community() }, 'Community and updates'),
         h('button', { class: 'btn ghost small', onclick: () => this.privacy() }, 'Privacy policy')));
     el.querySelector<HTMLButtonElement>('.btn.alt')?.focus();
   }
 
   private balanceStrip(): HTMLElement {
     const strip = h('div', { class: 'row note balances', 'aria-label': 'Your coin balances' });
-    if (!this.user) { strip.append('Playing as a guest. Sign in to keep your coins between visits.'); return strip; }
-    for (const c of CHARACTERS) strip.append(h('span', { class: 'coinchip' }, this.coinIcon(c.id, 24), String(this.bal[c.id] ?? 0)));
+    for (const c of CHARACTERS) strip.append(h('span', { class: 'coinchip', title: c.coinName }, this.coinIcon(c.id, 24), String(this.bal[c.id] ?? 0)));
     return strip;
-  }
-
-  /** The top-bar account button shows who is signed in, or "Sign in" for guests. */
-  private accountButton(b: HTMLElement): HTMLElement {
-    const email = this.user?.email;
-    b.textContent = this.user ? `👤 ${email ? email.split('@')[0] : 'My coins'}` : 'Sign in';
-    b.title = this.user ? `Signed in as ${email ?? 'player'}. Open your coins.` : 'Sign in or create an account';
-    b.setAttribute('aria-label', this.user ? `My coins, signed in as ${email ?? 'player'}` : 'Sign in');
-    return b;
-  }
-
-  /** Signs a player in or out everywhere at once: top bar, balances, waiting coins and the visit log. */
-  private async setUser(u: { id: string; email?: string } | null, claim = true, event: 'sign_in' | 'visit' = 'visit') {
-    this.user = u ? { id: u.id, email: u.email } : null;
-    this.bal = {};
-    this.ui.querySelectorAll<HTMLElement>('.topbar .acct').forEach((b) => this.accountButton(b));
-    if (!u) return this.renderBalances();
-    api.recordSession(event).catch(() => {});
-    if (claim && pendingCampaigns().some((p) => !p.claimed)) await this.claimPending(h('div'));
-    else await this.refreshBalances();
   }
 
   /** Redraws any coin strip on screen after balances change. */
   private renderBalances() {
+    this.bal = balances();
     this.ui.querySelectorAll('.balances').forEach((n) => n.replaceWith(this.balanceStrip()));
-  }
-
-  private async refreshBalances() {
-    try { this.bal = await api.balances(); } catch { /* offline: keep last known */ }
-    this.renderBalances();
   }
 
   // ---------- character select ----------
@@ -443,51 +410,17 @@ export class App {
     this.claimFlow(c, claimBox);
   }
 
-  private async claimFlow(c: Campaign, box: HTMLElement) {
-    const pending = pendingCampaigns();
-    if (!pending.find((p) => p.id === c.id)) pending.push(c);
-    savePending(pending);
-    if (!api.backendConfigured) { box.append(h('p', { class: 'note' }, 'Accounts are not set up on this copy of the game, so coins are not saved.')); return; }
-    if (this.user) {
-      box.append(h('p', {}, 'Collecting your coins…'));
-      await this.claimPending(box);
-      return;
-    }
-    if (this.skipVerdictPrompt) {
-      this.skipVerdictPrompt = false;
-      box.append(h('p', { class: 'note' }, 'Coins from this session are waiting. Sign in from the top menu to collect them before you close the tab.'));
-      return;
-    }
-    box.append(
-      h('h3', {}, 'Collect your coins'),
-      h('p', { class: 'note' }, 'Create a free account with your email to keep these coins and see them next time. Guests lose them when this tab closes.'),
-      h('div', { class: 'row', style: 'justify-content:flex-start' },
-        h('button', { class: 'btn', onclick: () => this.account(() => this.claimPending(box)) }, 'Collect coins'),
-        h('button', { class: 'btn ghost', onclick: (e: Event) => { this.skipVerdictPrompt = true; (e.target as HTMLElement).closest('.col')!.replaceChildren(h('p', { class: 'note' }, 'No problem. We will ask again at the end of your next campaign.')); } }, 'Not now, keep playing')));
-  }
-
-  private async claimPending(box: HTMLElement) {
-    const list = pendingCampaigns();
-    const done: string[] = [];
-    let msg = '';
-    for (const p of list) {
-      try {
-        const r = await api.claim(p);
-        p.claimed = true;
-        done.push(`${r.delta >= 0 ? '+' : ''}${r.delta} ${BY_ID[p.coin].coinName}`);
-      } catch (e) {
-        const m = api.friendlyError(e);
-        if (/already collected/.test(m)) p.claimed = true; else msg = m;
-      }
-    }
-    savePending(list);
-    await this.refreshBalances();
+  /** Adds the campaign's coins to this browser's wallet straight away. No account needed. */
+  private claimFlow(c: Campaign, box: HTMLElement) {
+    const r = collect(c);
+    this.renderBalances();
+    const me = BY_ID[c.coin];
+    const msg = r.already ? 'These coins are already in your wallet.' : `${r.delta >= 0 ? '+' : ''}${r.delta} ${me.coinName} added to your wallet.`;
     box.replaceChildren(
-      done.length ? h('p', { class: 'win' }, `Collected: ${done.join(', ')}`) : '',
-      msg ? h('p', { class: 'error' }, msg) : '',
-      h('div', { class: 'note' }, 'Your balances:'),
+      h('p', { class: r.delta >= 0 ? 'win' : '' }, msg),
+      h('div', { class: 'note' }, 'Your balances (saved in this browser):'),
       this.balanceStrip());
-    announce(done.length ? `Coins collected. ${done.join(', ')}` : msg);
+    announce(msg);
   }
 
   // ---------- fights ----------
@@ -495,7 +428,7 @@ export class App {
   private fight(setup: MatchSetup) {
     this.screen('');
     this.ui.querySelector('.topbar')?.remove();
-    this.stage.querySelector('#pause')!.classList.toggle('on', !this.onlineRoom);
+    this.stage.querySelector('#pause')!.classList.add('on');
     this.stage.querySelector('#touch')!.classList.toggle('on', matchMedia('(pointer: coarse)').matches);
     this.r.resize();
     this.input.clear();
@@ -513,7 +446,6 @@ export class App {
     const m = this.match;
     if (!m) return;
     if (m.isPaused) { this.pauseClose?.(); return; }
-    if (this.onlineRoom) { announce('Online fights cannot be paused.'); return; }
     m.setPaused(true);
     this.pauseClose = modal(this.ui, 'Paused', h('div', { class: 'col' },
       h('button', { class: 'btn', onclick: () => this.pauseClose?.() }, 'Resume'),
@@ -545,112 +477,6 @@ export class App {
         h('button', { class: 'btn ghost', onclick: () => this.select({ kind: 'local' }) }, 'Pick new Lords'),
         h('button', { class: 'btn ghost', onclick: () => this.home() }, 'Home'))));
     el.querySelector<HTMLButtonElement>('.btn')?.focus();
-  }
-
-  // ---------- online ----------
-
-  private onlineRoom: OnlineRoom | null = null;
-
-  private async hostOnline() {
-    if (!api.backendConfigured) return void modal(this.ui, 'Online play is off', h('p', {}, 'This copy of the game has no Supabase project configured. See the install guide.'));
-    const { OnlineRoom } = await import('./net/online');
-    const room = await OnlineRoom.create(this.user?.id);
-    this.lobby(room);
-  }
-
-  private async joinOnline(id: string) {
-    const el = this.screen();
-    el.append(h('div', { class: 'card col pop', style: 'text-align:center;max-width:30em' },
-      h('div', { class: 'logo', style: 'font-size:2em' }, 'Kamalapuram Crypto Lords'),
-      h('p', {}, 'A friend has invited you to a fight.'),
-      h('button', { class: 'btn', onclick: async () => {
-        audio.unlock(); audio.music('menu');
-        const { OnlineRoom } = await import('./net/online');
-        try { this.lobby(await OnlineRoom.join(id, this.user?.id)); } catch (e) { announce(api.friendlyError(e)); this.home(); }
-      } }, 'Join the fight'),
-      h('p', { class: 'note' }, this.user ? 'You are signed in, so wins earn coins.' : 'Sign in from the top menu first if you want to earn coins.')));
-    el.querySelector<HTMLButtonElement>('.btn')?.focus();
-  }
-
-  private lobby(room: OnlineRoom) {
-    this.onlineRoom = room;
-    const el = this.screen();
-    const link = room.inviteUrl();
-    const meSlot = h('div', { class: 'slot' });
-    const themSlot = h('div', { class: 'slot' });
-    const grid = h('div', { class: 'grid', role: 'list' });
-    const leave = () => { room.leave(); this.onlineRoom = null; history.replaceState(null, '', location.pathname); this.home(); };
-    const render = () => {
-      const st = room.state;
-      meSlot.replaceChildren(h('b', {}, 'You'), st.myPick ? this.portrait(st.myPick) : h('p', { class: 'state' }, 'Pick a Lord below'), h('div', { class: 'state' }, st.myReady ? 'Ready!' : 'Not ready'));
-      themSlot.replaceChildren(h('b', {}, 'Your friend'),
-        !st.peerHere ? h('p', { class: 'state' }, 'Waiting for your friend to open the link…')
-          : st.peerPick ? this.portrait(st.peerPick) : h('p', { class: 'state' }, 'Joined! Choosing a Lord…'),
-        h('div', { class: 'state' }, st.peerHere ? (st.peerReady ? 'Ready!' : 'Not ready') : ''));
-      grid.querySelectorAll<HTMLButtonElement>('.fighter').forEach((b) => b.classList.toggle('picked', b.dataset.id === st.myPick));
-      readyBtn.disabled = !st.myPick || !st.peerHere;
-      readyBtn.textContent = st.myReady ? 'Waiting for friend…' : 'Ready';
-    };
-    for (const c of CHARACTERS) grid.append(h('button', {
-      class: 'fighter', role: 'listitem', 'data-id': c.id, 'aria-label': c.name,
-      onclick: () => { audio.sfx('click'); room.pick(c.id); },
-    }, this.portrait(c.id), h('span', { class: 'meta' }, h('b', {}, c.name))));
-    const readyBtn = h('button', { class: 'btn alt', onclick: () => room.ready(!room.state.myReady) }, 'Ready');
-    const linkInput = h('input', { type: 'text', value: link, readonly: true, 'aria-label': 'Invite link' });
-    el.append(
-      h('h2', { class: 'logo', style: 'font-size:1.8em' }, 'Private fight room'),
-      room.isHost ? h('div', { class: 'link', style: 'max-width:40em' }, linkInput,
-        h('button', { class: 'btn small', onclick: async () => {
-          try {
-            if (typeof navigator.share === 'function') await navigator.share({ title: 'Kamalapuram Crypto Lords', text: 'Fight me in Kamalapuram!', url: link });
-            else { await navigator.clipboard.writeText(link); announce('Invite link copied'); }
-          } catch { linkInput.select(); }
-        } }, typeof navigator.share === 'function' ? 'Share link' : 'Copy link')) : '',
-      h('div', { class: 'lobby', style: 'max-width:40em;margin:.8em 0' }, meSlot, themSlot),
-      grid,
-      h('div', { class: 'row', style: 'margin-top:.8em' }, readyBtn, h('button', { class: 'btn ghost', onclick: leave }, 'Leave room')));
-    room.onChange = () => {
-      if (!this.ui.contains(meSlot)) return;
-      render();
-      if (room.state.peerJustJoined) { audio.sfx('coin'); announce('Your friend joined the room.'); }
-    };
-    room.onStart = (setup) => this.onlineFight(room, setup);
-    room.onError = (m) => { announce(m); modal(this.ui, 'Connection problem', h('p', {}, m)); };
-    render();
-  }
-
-  private async onlineFight(room: OnlineRoom, s: { p1: CoinId; p2: CoinId; slot: 0 | 1 }) {
-    this.input.merge = true;
-    const stepper = room.stepper(() => this.input.read(0));
-    const res = await this.fight({
-      p1: s.p1, p2: s.p2, arena: s.p2, // both players must see the same arena
-      labels: s.slot === 0 ? ['YOU', 'FRIEND'] : ['FRIEND', 'YOU'],
-      status: () => (room.state.relay ? 'Online · relayed connection' : 'Online · direct connection'),
-      critWindow: 9, cueFor: [s.slot === 0, s.slot === 1],
-      inputs: () => [0, 0], stepper,
-    });
-    const el = this.screen();
-    const won = res.winner === s.slot;
-    const card = h('div', { class: 'card col pop', style: 'text-align:center;max-width:32em' },
-      res.winner < 2 ? this.portrait(res.winner === 0 ? s.p1 : s.p2, true) : null,
-      h('h2', {}, res.quit ? 'The fight ended early' : res.winner === 2 ? 'A draw!' : won ? 'You win!' : 'Your friend wins!'));
-    const coins = h('p', { class: 'note', 'aria-live': 'polite' });
-    card.append(coins, h('div', { class: 'row' },
-      h('button', { class: 'btn', onclick: () => { room.rematch(); this.lobby(room); } }, 'Rematch'),
-      h('button', { class: 'btn ghost', onclick: () => { room.leave(); this.onlineRoom = null; history.replaceState(null, '', location.pathname); this.home(); } }, 'Leave')));
-    el.append(card);
-    if (res.winner < 2 && !res.quit) {
-      if (!this.user || !room.peerUserId) coins.textContent = 'Coins are only awarded when both players are signed in.';
-      else {
-        coins.textContent = 'Checking the result with your friend…';
-        try {
-          const r = await api.reportOnline(room.matchId(), room.peerUserId, s.slot === 0 ? s.p1 : s.p2, won ? this.user.id : room.peerUserId);
-          coins.textContent = r.status === 'settled' ? (won ? `+${COIN_REWARD.win} coins collected!` : `${COIN_REWARD.loss} coins. Better luck next time.`)
-            : r.status === 'waiting' ? 'Result saved. Coins move once your friend\'s game reports too.' : 'The two games disagreed on the winner, so no coins moved.';
-          this.refreshBalances();
-        } catch (e) { coins.textContent = api.friendlyError(e); }
-      }
-    }
   }
 
   // ---------- modals ----------
@@ -779,132 +605,48 @@ export class App {
         h('div', { class: 'row' }, h('button', { class: 'btn ghost small', onclick: () => { s.keys = structuredClone(DEFAULT_KEYS); saveSettings(s); this.applySettings(); renderKeys(); } }, 'Reset keys')))));
   }
 
-  account(onSignedIn?: () => void) {
-    if (!api.backendConfigured) return void modal(this.ui, 'Accounts', h('p', {}, 'This copy of the game has no Supabase project configured, so coins cannot be saved. See the install guide.'));
-    if (this.user) {
-      const close = modal(this.ui, 'My coins', h('div', { class: 'col' },
-        h('p', { class: 'note' }, `Signed in as ${this.user.email ?? 'player'}`),
-        this.balanceStrip(),
-        h('p', { class: 'note' }, 'Coins are fictional game points. They have no money value and cannot be transferred.'),
-        h('button', { class: 'btn ghost', onclick: async () => { await api.recordSession('sign_out').catch(() => {}); await api.signOut(); await this.setUser(null); close(); announce('Signed out'); } }, 'Sign out')));
-      this.refreshBalances();
-      return;
-    }
-    let mode: 'up' | 'in' | 'reset' = 'up';
-    const email = h('input', { type: 'email', id: 'acc-email', autocomplete: 'email', required: true }) as HTMLInputElement;
-    const pass = h('input', { type: 'password', id: 'acc-pass', autocomplete: 'new-password', minlength: 8, required: true }) as HTMLInputElement;
-    const err = h('p', { class: 'error', role: 'alert' });
-    const submit = h('button', { class: 'btn', type: 'submit' });
-    const passField = h('div', { class: 'field' }, h('label', { for: 'acc-pass' }, 'Password (8 or more characters)'), pass);
-    const consent = this.consentCheck('acc-consent');
-    consent.box.addEventListener('change', () => { if (consent.box.checked) err.textContent = ''; });
-    const swap = h('div', { class: 'row', style: 'justify-content:flex-start' });
-    const render = () => {
-      submit.textContent = mode === 'up' ? 'Create account and collect' : mode === 'in' ? 'Sign in' : 'Send reset link';
-      passField.classList.toggle('hidden', mode === 'reset');
-      consent.row.classList.toggle('hidden', mode !== 'up');
-      pass.autocomplete = mode === 'up' ? 'new-password' : 'current-password';
-      swap.replaceChildren(
-        mode !== 'up' ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => { mode = 'up'; render(); } }, 'New here? Create an account') : '',
-        mode !== 'in' ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => { mode = 'in'; render(); } }, 'I have an account') : '',
-        mode === 'in' ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => { mode = 'reset'; render(); } }, 'Forgot password') : '');
-    };
-    const form = h('form', { class: 'col', novalidate: true },
-      h('p', { class: 'note' }, 'Your email is used only to verify your account and recover it. We never email passwords.'),
-      h('div', { class: 'field' }, h('label', { for: 'acc-email' }, 'Email'), email), passField, consent.row, err, submit, swap);
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      err.textContent = '';
-      if (!email.value.includes('@')) { err.textContent = 'Please enter a valid email.'; return; }
-      if (mode !== 'reset' && pass.value.length < 8) { err.textContent = 'Use a password with at least 8 characters.'; return; }
-      if (mode === 'up' && !consent.box.checked) { err.textContent = 'Please read and agree to the Privacy Policy to create an account.'; consent.box.focus(); return; }
-      submit.disabled = true;
-      try {
-        if (mode === 'reset') { await api.resetPassword(email.value); err.textContent = 'Check your email for a reset link.'; return; }
-        if (mode === 'up') {
-          const r = await api.signUp(email.value, pass.value, PRIVACY_VERSION);
-          if (r.needsConfirm) {
-            form.replaceChildren(h('p', {}, `We sent a confirmation link to ${email.value}. Open it, then sign in here to collect your coins. Keep this tab open so your coins wait for you.`),
-              h('button', { class: 'btn', type: 'button', onclick: () => { close(); this.account(onSignedIn); } }, 'I have confirmed, sign in'));
-            return;
-          }
-        } else await api.signIn(email.value, pass.value);
-        const u = await api.currentUser();
-        close();
-        if (u) {
-          // The verdict screen collects its own coins and shows what was won.
-          await this.setUser(u, !onSignedIn, 'sign_in');
-          announce(`Signed in as ${u.email ?? 'player'}`);
-        }
-        onSignedIn?.();
-      } catch (ex) {
-        err.textContent = api.friendlyError(ex);
-      } finally { submit.disabled = false; }
-    });
-    render();
-    const close = modal(this.ui, 'Collect and keep your coins', form);
+  /** The player's wallet: one balance per coin, kept in this browser. */
+  coins() {
+    this.bal = balances();
+    const body = h('div', { class: 'col' },
+      this.balanceStrip(),
+      h('p', { class: 'note' }, 'Coins are fictional game points with no money value. They are saved in this browser only, with no account or sign-in. Clearing your browser data or switching devices starts a fresh wallet.'),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn', onclick: () => close() }, 'Close'),
+        h('button', { class: 'btn ghost small', onclick: (e: Event) => {
+          const b = e.target as HTMLButtonElement;
+          if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to empty the wallet'; return; }
+          resetWallet(); this.renderBalances(); close(); announce('Wallet emptied');
+        } }, 'Empty my wallet')));
+    const close = modal(this.ui, 'My coins', body);
   }
 
-  // ---------- privacy and updates ----------
+  // ---------- privacy and community ----------
 
-  /** The short privacy policy. With `onAgree`, it is the consent step and offers an "I agree" button. */
-  privacy(onAgree?: () => void) {
+  /** The short privacy policy. */
+  privacy() {
     const scroll = h('div', { class: 'policy-scroll', tabindex: 0, role: 'region', 'aria-label': 'Privacy policy text' }, privacyContent());
     const actions = h('div', { class: 'row' },
-      onAgree ? h('button', { class: 'btn', onclick: () => { rememberAgreement(); close(); onAgree(); } }, 'I agree') : null,
       h('a', { class: 'btn ghost small', href: './privacy.html', target: '_blank', rel: 'noopener' }, 'Open as a page'),
-      h('button', { class: 'btn ghost small', onclick: () => close() }, onAgree ? 'Not now' : 'Close'));
+      h('button', { class: 'btn ghost small', onclick: () => close() }, 'Close'));
     const close = modal(this.ui, 'Privacy Policy', h('div', { class: 'col' }, scroll, actions));
   }
 
-  /**
-   * A consent checkbox for sign-up and subscribing. Ticking it opens the policy; it only becomes
-   * ticked once the player chooses "I agree" there. Players who agreed to this version already see it ticked.
-   */
-  private consentCheck(id: string): { row: HTMLElement; box: HTMLInputElement } {
-    const box = h('input', { type: 'checkbox', id }) as HTMLInputElement;
-    box.checked = hasAgreed();
-    box.addEventListener('click', (e) => {
-      if (box.checked && !hasAgreed()) {
-        e.preventDefault();
-        this.privacy(() => { box.checked = true; box.dispatchEvent(new Event('change')); box.focus(); announce('Privacy Policy agreed'); });
-      }
-    });
-    const link = h('button', { class: 'linkish', type: 'button', onclick: () => this.privacy(() => { box.checked = true; box.dispatchEvent(new Event('change')); box.focus(); }) }, 'Privacy Policy');
-    const row = h('div', { class: 'consent' }, box, h('label', { for: id }, 'I have read and agree to the '), link);
-    return { row, box };
-  }
-
-  /** Collects an email for game news. Needs the backend, and consent to the privacy policy. */
-  subscribe() {
-    if (!api.backendConfigured) return void modal(this.ui, 'Get updates', h('p', {}, 'This copy of the game has no Supabase project configured, so it cannot collect emails. See the install guide.'));
-    const email = h('input', { type: 'email', id: 'sub-email', autocomplete: 'email', required: true, value: this.user?.email ?? '' }) as HTMLInputElement;
-    const err = h('p', { class: 'error', role: 'alert' });
-    const submit = h('button', { class: 'btn', type: 'submit' }, 'Subscribe');
-    const consent = this.consentCheck('sub-consent');
-    consent.box.addEventListener('change', () => { if (consent.box.checked) err.textContent = ''; });
-    const form = h('form', { class: 'col', novalidate: true },
-      h('p', { class: 'note' }, 'New Lords, arenas and tournaments from the QDynamics game team. A few emails a year, and you can unsubscribe at any time.'),
-      h('div', { class: 'field' }, h('label', { for: 'sub-email' }, 'Email'), email), consent.row, err, submit);
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      err.textContent = '';
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())) { err.textContent = 'Please enter a valid email.'; email.focus(); return; }
-      if (!consent.box.checked) { err.textContent = 'Please read and agree to the Privacy Policy to subscribe.'; consent.box.focus(); return; }
-      submit.disabled = true;
-      try {
-        await api.subscribeUpdates(email.value.trim(), PRIVACY_VERSION, 'game');
-        form.replaceChildren(
-          h('p', {}, `You are on the list. We will email ${email.value.trim()} when there is news.`),
-          h('p', { class: 'note' }, `To unsubscribe, email ${PRIVACY_CONTACT}.`),
-          h('button', { class: 'btn', type: 'button', onclick: () => close() }, 'Back to the game'));
-        form.querySelector<HTMLButtonElement>('button')?.focus();
-        announce('Subscribed to game updates');
-      } catch (ex) {
-        err.textContent = api.friendlyError(ex);
-      } finally { submit.disabled = false; }
-    });
-    const close = modal(this.ui, 'Get game updates', form);
+  /** Where players follow the game, suggest Lords and help build it. All on GitHub, no email list. */
+  community() {
+    const link = (href: string, label: string, cls = 'btn') => h('a', { class: cls, href, target: '_blank', rel: 'noopener' }, label);
+    modal(this.ui, 'Community and updates', h('div', { class: 'col' },
+      h('p', {}, 'Kamalapuram Crypto Lords is open source. Players and builders shape what comes next: new Lords, arenas, combos and modes.'),
+      h('ul', { class: 'tips' },
+        h('li', {}, 'Share ideas, fan art and fight tips in Discussions.'),
+        h('li', {}, 'Found a bug or a balance problem? Open an issue.'),
+        h('li', {}, 'Watch the repository (Releases only) to hear about new versions.'),
+        h('li', {}, 'Like the game? Star it or sponsor it to keep it free.')),
+      h('div', { class: 'row' },
+        link(COMMUNITY.discussions, 'Discussions'),
+        link(COMMUNITY.issues, 'Report a bug', 'btn ghost'),
+        link(COMMUNITY.repo, 'Code on GitHub', 'btn ghost'),
+        link(COMMUNITY.sponsor, '♥ Sponsor', 'btn ghost'))));
   }
 
   // ---------- touch ----------

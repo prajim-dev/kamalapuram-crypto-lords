@@ -1,0 +1,36 @@
+name: New Lord or arena
+description: Pitch a new fighter or a new corner of Kamalapuram
+labels: [new-lord, idea]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Lords satirise a system or a stereotype, never a real, named person, a real political party or a religious symbol.
+        Not sure yet? Start in Discussions → Ideas.
+  - type: input
+    id: name
+    attributes:
+      label: Name and title
+      placeholder: Tata Token, the Loyalty Points Emperor
+    validations:
+      required: true
+  - type: input
+    id: coin
+    attributes:
+      label: Their coin
+  - type: textarea
+    id: joke
+    attributes:
+      label: The joke
+      description: What system or habit does this Lord poke fun at? Two lines of bio.
+    validations:
+      required: true
+  - type: textarea
+    id: moves
+    attributes:
+      label: Strikes, combos and style
+      description: Four strikes and two three-hit combos, and how they fight (fast, long reach, tricky...).
+  - type: textarea
+    id: arena
+    attributes:
+      label: Arena

@@ -1,6 +1,0 @@
-# Send every path under api/ to index.php, which forwards it to Supabase.
-RewriteEngine On
-RewriteCond %{REQUEST_FILENAME} !-f
-RewriteRule ^(.*)$ index.php?p=$1 [QSA,L]
-# Keep the Authorization header (some hosts drop it before PHP sees it).
-SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
